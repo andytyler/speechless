@@ -1,0 +1,54 @@
+# Speechless
+
+Dictate on your Mac by moving your lips. Speechless reads the camera on device, shows live captions below the notch and pastes the finished sentence at your cursor. It never uses the microphone.
+
+[Download for Mac](https://speechless.andy-t.chatgpt.site/download/) · [Website](https://speechless.andy-t.chatgpt.site/) · [Releases](https://github.com/andytyler/speechless/releases)
+
+## Get started
+
+On an Apple silicon Mac running macOS 14 or later, drag Speechless into Applications. Open the app, choose your models, then allow Camera and Accessibility. The required models take about 207 MB to download, or 1.22 GB with the recommended extras.
+
+1. Place the cursor in a text field and hold **Right Option**.
+2. Wait for the red flash. Speak very quietly and naturally. Keep your face in view.
+3. Release to copy and paste. Press **Esc** to cancel.
+
+Double-tap Right Option for hands-free dictation. Tap it again to finish. The menu bar lets you change models, punctuation, sounds and haptics.
+
+## Practice and training
+
+Try a sentence in Playground, then practise six short phrases. Each round draws from 66 prompts. The reader sees the camera frames. The app compares its final words with the prompt and asks you to retry if they don’t match.
+
+After practice you can opt into six new training phrases. Review the silent mouth clips and choose which to share with an invitation code. Each selected clip travels with its sentence ID so the service can attach the original words. Speechless keeps no everyday dictation history. Your clipboard and the app you paste into can retain the text.
+
+## Build locally
+
+Use Xcode command line tools with Swift 5.10 or later and native arm64 Python 3.12.
+
+```sh
+./script/setup_runtime.sh
+swift test
+"$HOME/Library/Application Support/Speechless/Runtime/bin/python3" -B -m unittest discover -s Tests/Engine
+./script/build_and_run.sh
+```
+
+The build uses an Apple Development identity by default. For an ad hoc local build, run `SPEECHLESS_SIGN_IDENTITY=- ./script/build_and_run.sh`. Select the models at first launch. The app stores models and the development runtime under `~/Library/Application Support/Speechless`.
+
+## Package a release
+
+Install zstd and dmgbuild 2.0.0. Select your own Developer ID Application identity with `SPEECHLESS_SIGN_IDENTITY` and your Keychain profile with `SPEECHLESS_NOTARY_PROFILE`. Use a fresh directory outside the checkout.
+
+```sh
+export SPEECHLESS_STAGE="$(mktemp -d /private/tmp/speechless.XXXXXXXX)/Build.noindex"
+export SPEECHLESS_RUNTIME="$SPEECHLESS_STAGE/Runtime"
+python3.12 script/prepare_runtime.py "$SPEECHLESS_RUNTIME"
+./script/distribute.sh assemble
+./script/distribute.sh image
+./script/distribute.sh submit
+./script/distribute.sh staple
+```
+
+The last step waits for Apple, staples the ticket and verifies the disk image and app with Gatekeeper.
+
+## Licence
+
+Speechless is [MIT licensed](LICENSE). [Third-party credits and model terms](THIRD_PARTY.md) cover the bundled dependencies and separately downloaded models.
