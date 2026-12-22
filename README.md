@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://speechless.andy-t.chatgpt.site/"><img src="docs/speechless.jpg" width="430" alt="Speechless"></a>
+  <a href="https://speechless.ajt.dev/"><img src="docs/speechless.jpg" width="430" alt="Speechless"></a>
 </p>
 
 <h1 align="center">Type without a sound.</h1>
@@ -10,21 +10,21 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://speechless.andy-t.chatgpt.site/download/">Download for Mac</a></strong> ·
-  <a href="https://speechless.andy-t.chatgpt.site/#demo">Watch the demo</a> ·
-  <a href="https://speechless.andy-t.chatgpt.site/blog/">How I cracked silent transcription</a>
+  <strong><a href="https://speechless.ajt.dev/download/">Download for Mac</a></strong> ·
+  <a href="https://speechless.ajt.dev/#demo">Watch the demo</a> ·
+  <a href="https://speechless.ajt.dev/blog/">How I cracked silent transcription</a>
 </p>
 
 <p align="center">Apple silicon · macOS 14 or later · English</p>
 
 <p align="center">
-  <a href="https://speechless.andy-t.chatgpt.site/blog/#dictation"><img src="docs/dictation.gif" width="672" alt="Speechless reads a silent Photo Booth clip and finishes the question “Where are all of the unicorns?”"></a><br>
+  <a href="https://speechless.ajt.dev/blog/#dictation"><img src="docs/dictation.gif" width="672" alt="Speechless reads a silent Photo Booth clip and finishes the question “Where are all of the unicorns?”"></a><br>
   <em>A real four-second Photo Booth test, with the close-up added. Watch the last word change.</em>
 </p>
 
 ## Try it
 
-1. [Download Speechless](https://speechless.andy-t.chatgpt.site/download/), drag it into **Applications** and open it. Allow Accessibility and camera access when prompted. Everything you need for offline dictation is included.
+1. [Download Speechless](https://speechless.ajt.dev/download/), drag it into **Applications** and open it. Allow Accessibility and camera access when prompted. Everything you need for offline dictation is included.
 2. Click in a text field and hold the right <img src="docs/option.svg" width="40" align="middle" alt="Option"> key. When the silver drop flashes red, speak very quietly. Keep your face in view and move your lips naturally.
 3. Release to paste at your cursor. Press **Esc** to cancel.
 
@@ -86,4 +86,4 @@ The last step waits for Apple, staples the ticket and verifies the disk image an
 
 Speechless is [MIT licensed](LICENSE). [Third-party credits and model terms](THIRD_PARTY.md) cover the bundled dependencies and models.
 
-[Website](https://speechless.andy-t.chatgpt.site/) · [Releases](https://github.com/andytyler/speechless/releases) · [Get in touch](https://x.com/Andy_AJT)
+[Website](https://speechless.ajt.dev/) · [Releases](https://github.com/andytyler/speechless/releases) · [Get in touch](https://x.com/Andy_AJT)
