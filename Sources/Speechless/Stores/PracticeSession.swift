@@ -63,6 +63,14 @@ final class PracticeSession: ObservableObject {
     var busy: Bool { active || processing || needsRelease }
     var recordsClip: Bool { !disposed && page == .prompt && uploader.configured }
 
+    var practiceNotice: String {
+        guard uploader.configured else { return "Sharing is unavailable. Practice stays on this Mac." }
+        if page == .playground {
+            return "Optional practice sends six silent mouth clips to Speechless for training."
+        }
+        return "After all six match, Speechless uploads the clips for training. Skip to discard them."
+    }
+
     init(deviceID: String? = nil, reader: Reader, prefs: UserDefaults = .standard,
          uploader: PracticeSubmitting = PracticeUpload(), recorder: PracticeRecorder = PracticeRecorder()) {
         self.deviceID = deviceID
@@ -141,7 +149,7 @@ final class PracticeSession: ObservableObject {
         }
         if previous.step != access.step {
             showAccessRecovery = false
-        } else if recheck && access.pane != nil {
+        } else if recheck && access.opensSettings {
             showAccessRecovery = true
         }
         return access

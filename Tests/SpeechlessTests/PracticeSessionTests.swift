@@ -492,6 +492,24 @@ final class PracticeSessionTests: XCTestCase {
     }
 
     @MainActor
+    func testPracticeNoticeMatchesUploaderBeforeAndDuringPractice() {
+        let configured = session(client: PracticeSubmissionStub())
+        let local = PracticeSession(reader: Reader(), prefs: prefs,
+            uploader: PracticeUpload(endpoint: nil, directory: root))
+        defer { configured.dispose(); local.dispose() }
+        XCTAssertFalse(configured.recordsClip)
+        XCTAssertTrue(configured.practiceNotice.contains("six silent mouth clips"))
+        XCTAssertTrue(local.practiceNotice.contains("stays on this Mac"))
+        configured.start()
+        local.start()
+        XCTAssertTrue(configured.recordsClip)
+        XCTAssertTrue(configured.practiceNotice.contains("uploads"))
+        XCTAssertTrue(configured.practiceNotice.contains("Skip"))
+        XCTAssertFalse(local.recordsClip)
+        XCTAssertTrue(local.practiceNotice.contains("stays on this Mac"))
+    }
+
+    @MainActor
     func testReopeningSkipsPreviousPracticeAndStartsInPrivatePlayground() {
         let practice = session()
         practice.start()

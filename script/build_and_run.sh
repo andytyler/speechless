@@ -51,9 +51,9 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>dev.ajt.speechless.overlay</string>
 <key>CFBundleIconFile</key><string>Speechless</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.13.0</string>
-<key>SpeechlessDisplayVersion</key><string>0.13.0-research-preview</string>
-<key>CFBundleVersion</key><string>22</string>
+<key>CFBundleShortVersionString</key><string>0.13.1</string>
+<key>SpeechlessDisplayVersion</key><string>0.13.1-research-preview</string>
+<key>CFBundleVersion</key><string>23</string>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 <key>LSMultipleInstancesProhibited</key><true/>

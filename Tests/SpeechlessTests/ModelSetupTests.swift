@@ -119,6 +119,32 @@ final class ModelSetupTests: XCTestCase {
     }
 
     @MainActor
+    func testReturnFromSettingsAndNextRequireBothPermissions() {
+        let session = PracticeSession(reader: Reader(), prefs: prefs)
+        defer { session.dispose() }
+        var access = SetupAccess(needsAccessibility: true, camera: .notDetermined)
+        session.inspectAccess = { access }
+        session.onPermissions = { XCTFail("Next should only inspect permissions") }
+        session.refreshAccess(recheck: true)
+        XCTAssertTrue(session.showAccessRecovery)
+        XCTAssertTrue(session.needsPermission)
+        access = SetupAccess(needsAccessibility: false, camera: .notDetermined)
+        session.refreshAccess()
+        XCTAssertFalse(session.setupAccess.opensSettings)
+        XCTAssertFalse(session.showAccessRecovery)
+        access = SetupAccess(needsAccessibility: false, camera: .denied)
+        session.refreshAccess(recheck: true)
+        XCTAssertTrue(session.setupAccess.opensSettings)
+        XCTAssertTrue(session.needsPermission)
+        XCTAssertTrue(session.showAccessRecovery)
+        access = SetupAccess(needsAccessibility: false, camera: .authorized)
+        session.refreshAccess(recheck: true)
+        XCTAssertFalse(session.needsPermission)
+        XCTAssertFalse(session.showAccessRecovery)
+        XCTAssertFalse(session.active)
+    }
+
+    @MainActor
     func testPermissionRefreshLeavesActiveCaptureAlone() {
         let session = PracticeSession(reader: Reader(), prefs: prefs)
         defer { session.dispose() }

@@ -88,6 +88,10 @@ struct SetupAccess: Equatable {
         }
     }
 
+    var opensSettings: Bool {
+        pane != nil || (step == .camera && camera == .denied)
+    }
+
     var action: String {
         if let pane { return "Open \(pane) Settings" }
         if step == .reconnect { return "Check Right Option" }
@@ -194,13 +198,7 @@ struct SetupAccessView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Open \(pane) Settings. Turn on the switch next to \(name).")
             .padding(.top, 24)
-            HStack(spacing: 20) {
-                Button(access.action, action: enable)
-                    .buttonStyle(.plain).font(.system(size: 14, weight: .medium))
-                    .padding(.horizontal, 8)
-                Button("Next", action: recheck)
-                    .buttonStyle(SetupAction()).keyboardShortcut(.defaultAction)
-            }.padding(.top, 26)
+            settingsActions.padding(.top, 26)
             Spacer()
             Group {
                 if showRecovery {
@@ -224,6 +222,16 @@ struct SetupAccessView: View {
         }
     }
 
+    private var settingsActions: some View {
+        HStack(spacing: 20) {
+            Button(access.action, action: enable)
+                .buttonStyle(.plain).font(.system(size: 14, weight: .medium))
+                .padding(.horizontal, 8)
+            Button("Next", action: recheck)
+                .buttonStyle(SetupAction()).keyboardShortcut(.defaultAction)
+        }
+    }
+
     private var remainingAccess: some View {
         Group {
             Text(access.step == .camera ? "Camera access." : "Right Option.")
@@ -242,12 +250,19 @@ struct SetupAccessView: View {
                 Divider()
             }.frame(width: 530)
             Spacer()
-            Text(access.instruction).font(.system(size: 14))
+            Text(showRecovery && access.opensSettings
+                 ? "Camera access is still off. Turn on Speechless in Camera settings, then click Next."
+                 : access.instruction).font(.system(size: 14))
                 .foregroundStyle(Color(white: 0.79)).multilineTextAlignment(.center)
                 .lineSpacing(2).frame(width: 450, height: 44)
-            Button(access.action, action: enable)
-                .buttonStyle(SetupAction()).keyboardShortcut(.defaultAction)
-                .padding(.top, 15).padding(.bottom, 42)
+            Group {
+                if access.opensSettings {
+                    settingsActions
+                } else {
+                    Button(access.action, action: enable)
+                        .buttonStyle(SetupAction()).keyboardShortcut(.defaultAction)
+                }
+            }.padding(.top, 15).padding(.bottom, 42)
         }
     }
 

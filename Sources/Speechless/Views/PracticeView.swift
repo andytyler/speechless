@@ -86,18 +86,11 @@ struct PracticeView: View {
                         }.font(.system(size: 14, weight: .medium))
                     }.buttonStyle(.plain).disabled(session.busy)
                 }
-                Text(privacyNote)
-                    .foregroundStyle(session.recordsClip ? secondary : muted)
+                Text(session.practiceNotice)
+                    .foregroundStyle(secondary)
                     .font(.system(size: 12)).lineSpacing(3).frame(width: 560)
             }.padding(.bottom, 24)
         }
-    }
-
-    private var privacyNote: String {
-        if session.recordsClip {
-            return "After all six matches, we save these silent mouth clips on our server to train Speechless.\nEveryday dictation isn’t saved."
-        }
-        return "Nothing is saved or pasted."
     }
 
     private var progress: some View {
@@ -196,7 +189,7 @@ struct PracticeView: View {
             PracticeLips(pose: .rest, active: false, warming: false).frame(width: 272, height: 108)
             Text("You’re all set.")
                 .font(.system(size: 37, weight: .semibold)).tracking(-1.2).padding(.top, 18)
-            Text(session.page == .finished ? "Thanks for sharing your six practice clips." : "Six phrases matched.")
+            Text(session.page == .finished ? "Speechless received all six clips. Thanks for helping train it." : "Six phrases matched on this Mac. No clips were sent.")
                 .font(.system(size: 16)).foregroundStyle(secondary).padding(.top, 10)
             Button(session.needsRelease ? "Release Right Option" : "Done") { session.onClose?() }
                 .buttonStyle(PracticeButton()).keyboardShortcut(.defaultAction)

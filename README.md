@@ -30,7 +30,7 @@
 
 **Automatic punctuation** is on by default. You can turn it off in the Speechless menu, alongside sounds and haptics.
 
-If setup hasn’t advanced after you’ve enabled Accessibility, click **Next**. If macOS still reports access is off, remove the old entry in Settings and add Speechless from Applications.
+If setup hasn’t advanced after you’ve enabled Accessibility or Camera, click **Next** to check again. If Accessibility still appears off, remove the old entry in Settings and add Speechless from Applications.
 
 ## Go hands-free
 
@@ -46,7 +46,7 @@ Speechless reads your lips and adds punctuation on your Mac. It keeps no dictati
 
 **Playground** lets you try a sentence without saving or pasting anything.
 
-**Practise six phrases** is an optional way to help train Speechless. Each set draws six prompts from 66 and skips the previous set on this Mac. Hold Right Option for each phrase. Speechless checks your words on device and asks you to retry a mismatch. Once all six match and you release the key, it sends the six silent mouth clips and their sentence IDs together. **Skip** discards an unfinished set.
+**Practise six phrases** is an optional way to help train Speechless. Each set draws six prompts from 66 and skips the previous set on this Mac. Hold Right Option for each phrase. Speechless checks your words on device and asks you to retry a mismatch. Once all six match and you release the key, it sends the six silent mouth clips and their sentence IDs together. **Skip** discards an unfinished set. Speechless confirms receipt after the server accepts all six clips. To withdraw a shared set along with any others sent from this Mac, choose **Settings → Remove shared clips** in the Speechless menu.
 
 ---
 
