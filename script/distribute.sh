@@ -32,6 +32,7 @@ check_image() (
   [[ "$(plutil -extract SpeechlessDisplayVersion raw "$mountpoint/Speechless.app/Contents/Info.plist")" == "$version" ]]
   [[ "$(plutil -extract CFBundleShortVersionString raw "$mountpoint/Speechless.app/Contents/Info.plist")" == "${version%-research-preview}" ]]
   codesign --verify --deep --strict "$mountpoint/Speechless.app"
+  python3 -B script/verify_camera.py "$mountpoint/Speechless.app"
   if [[ "$1" == notarized ]]; then
     spctl --assess --type execute --verbose=2 "$mountpoint/Speechless.app"
   fi
@@ -63,7 +64,8 @@ PY
       done
     } > "$resources/Acknowledgements.txt"
     plutil -lint "$app/Contents/Info.plist"
-    sign "$app"
+    sign --entitlements Resources/Speechless.entitlements "$app"
+    python3 -B script/verify_camera.py "$app"
     codesign --verify --deep --strict --verbose=2 "$app"
     codesign -dvv "$app" 2>&1 |grep -F 'Authority=Developer ID Application:'
     team="$(codesign -dvv "$app" 2>&1 | grep '^TeamIdentifier=')"
@@ -72,6 +74,7 @@ PY
   image)
     [[ ! -e "$dmg" && -d "$app" ]]
     codesign --verify --deep --strict "$app"
+    python3 -B script/verify_camera.py "$app"
     mkdir -p "$stage/art"
     swift -module-cache-path "$stage/swift-modules" script/Icon.swift "$stage/art" --installer
     swift -module-cache-path "$stage/swift-modules" script/InstallerArt.swift "$stage/art" "$app"

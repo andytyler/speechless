@@ -51,9 +51,9 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>dev.ajt.speechless.overlay</string>
 <key>CFBundleIconFile</key><string>Speechless</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.13.1</string>
-<key>SpeechlessDisplayVersion</key><string>0.13.1-research-preview</string>
-<key>CFBundleVersion</key><string>23</string>
+<key>CFBundleShortVersionString</key><string>0.13.2</string>
+<key>SpeechlessDisplayVersion</key><string>0.13.2-research-preview</string>
+<key>CFBundleVersion</key><string>24</string>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 <key>LSMultipleInstancesProhibited</key><true/>
@@ -69,7 +69,8 @@ if [[ "$mode" == --release-layout ]]; then
   exit 0
 fi
 xattr -cr "$bundle"
-codesign --force --timestamp=none --sign "${SPEECHLESS_SIGN_IDENTITY:-Apple Development}" "$bundle"
+codesign --force --timestamp=none --entitlements Resources/Speechless.entitlements --sign "${SPEECHLESS_SIGN_IDENTITY:-Apple Development}" "$bundle"
+python3 -B script/verify_camera.py "$bundle"
 case "$mode" in
   --package) codesign --verify --strict "$bundle" ;;
   run) /usr/bin/open -n "$bundle" ;;
