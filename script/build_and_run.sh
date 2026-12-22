@@ -50,7 +50,7 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
 <key>NSPrincipalClass</key><string>NSApplication</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSCameraUseContinuityCameraDeviceType</key><true/>
-<key>NSCameraUsageDescription</key><string>Speechless reads your lips on this Mac. If you opt in to training, it records silent mouth clips for you to review before sharing.</string>
+<key>NSCameraUsageDescription</key><string>Speechless reads your lips on this Mac. Playground and dictation aren’t saved. Completing Practice sends six silent mouth clips to help train Speechless.</string>
 </dict></plist>
 PLIST
 if [[ "$mode" == --release-layout ]]; then

@@ -5,6 +5,8 @@ import os
 /// Called only for the takes a participant has explicitly agreed to share.
 /// The receipt is a removal capability. It never accompanies ordinary dictation.
 final class PracticeUpload {
+    private static let consent = "speechless-training-v2"
+
     struct MissingConfirmation: LocalizedError {
         var errorDescription: String? {
             "Upload unconfirmed. Retry with the same clips to check."
@@ -39,7 +41,7 @@ final class PracticeUpload {
     }
 
     private enum Issue: LocalizedError {
-        case unavailable, invalid, busy, storage, offline, refused, unconfirmed, invite, used, oversized
+        case unavailable, invalid, busy, storage, offline, refused, unconfirmed, unauthorized, oversized
         var errorDescription: String? {
             switch self {
             case .unavailable: return "Sharing is unavailable in this build."
@@ -49,9 +51,8 @@ final class PracticeUpload {
             case .offline: return "Couldn’t reach Speechless. Check your connection and retry."
             case .refused: return "Speechless couldn’t accept these takes. Please check the recordings."
             case .unconfirmed: return "Speechless didn’t confirm the request. Please retry."
-            case .invite: return "Check your invitation code."
-            case .used: return "This invitation has already been used. Enter a new code."
-            case .oversized: return "Select fewer clips and try again."
+            case .unauthorized: return "Speechless couldn’t verify the request. Try again."
+            case .oversized: return "The recordings are too large. Try shorter takes."
             }
         }
     }
@@ -65,8 +66,6 @@ final class PracticeUpload {
     }
 
     private let endpoint: URL?
-    private let invitation: OSAllocatedUnfairLock<String>
-    private let inviteFile: URL
     private let receiptFile: URL
     private let synthetic: Bool
     private let session: URLSession
@@ -88,10 +87,6 @@ final class PracticeUpload {
 
     var configured: Bool { endpoint != nil }
     var hasReceipts: Bool { FileManager.default.fileExists(atPath: receiptFile.path) }
-    var invite: String {
-        get { invitation.withLock { $0 } }
-        set { invitation.withLock { $0 = Self.clean(newValue) } }
-    }
 
     convenience init() {
         let settings = Bundle.main.url(forResource: "Practice", withExtension: "plist")
@@ -101,7 +96,7 @@ final class PracticeUpload {
         self.init(endpoint: settings.flatMap { URL(string: $0.endpoint) }, directory: directory)
     }
 
-    init(endpoint: URL?, publishKey: String? = nil, directory: URL, session: URLSession? = nil, synthetic: Bool = false) {
+    init(endpoint: URL?, directory: URL, session: URLSession? = nil, synthetic: Bool = false) {
         if let endpoint, endpoint.scheme == "https", endpoint.host?.isEmpty == false,
            endpoint.path == "/v1/practice", endpoint.user == nil, endpoint.password == nil,
            endpoint.query == nil, endpoint.fragment == nil {
@@ -111,13 +106,10 @@ final class PracticeUpload {
         }
         self.synthetic = synthetic
         receiptFile = directory.appendingPathComponent(synthetic ? "checks.json" : "receipts.json")
-        let file = directory.appendingPathComponent("invite.txt")
-        inviteFile = file
-        let code = publishKey ?? (try? String(contentsOf: file, encoding: .utf8)) ?? ""
-        invitation = OSAllocatedUnfairLock(initialState: Self.clean(code))
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.httpCookieStorage = nil
+        config.httpShouldSetCookies = false
         config.urlCredentialStorage = nil
         config.timeoutIntervalForRequest = 45
         config.timeoutIntervalForResource = 120
@@ -128,9 +120,7 @@ final class PracticeUpload {
         guard configured else { throw Issue.unavailable }
         try beginRequest()
         defer { endRequest() }
-        let code = invite
-        guard Self.validHex(code, count: 32) else { throw Issue.invite }
-        guard (1...6).contains(items.count), Set(items.map { $0.0.id }).count == items.count else {
+        guard items.count == 6, Set(items.map { $0.0.id }).count == items.count else {
             throw Issue.invalid
         }
         var receipts = try loadReceipts()
@@ -142,11 +132,12 @@ final class PracticeUpload {
                   (501...6_291_456).contains(data.count) else { throw Issue.invalid }
             return Clip(id: phrase.id, frames: clip.frameCount, video: data)
         }
-        let submission = Submission(version: PracticeCorpus.version, consent: "speechless-training-v1",
+        let submission = Submission(version: PracticeCorpus.version, consent: Self.consent,
                                     speaker: receipts.speaker, clips: clips)
         let limit = 24 * 1024 * 1024
         let base64Bytes = clips.reduce(0) { $0 + 4 * (($1.video.count + 2) / 3) }
         guard base64Bytes < limit else { throw Issue.oversized }
+        guard Set(clips.map { Self.digest($0.video) }).count == clips.count else { throw Issue.invalid }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let body = try encoder.encode(submission)
@@ -157,13 +148,13 @@ final class PracticeUpload {
             .replacingOccurrences(of: "-", with: "").lowercased()
         pending = (fingerprint, receipt)
         try Task.checkCancellation()
-        let grantData = try await request(.ticket(code, fingerprint), receipt: receipt)
+        let grantData = try await request(.ticket(digest: fingerprint, bytes: body.count), receipt: receipt)
         guard let grant = try? JSONDecoder().decode(Grant.self, from: grantData),
               Self.validHex(grant.ticket, count: 64), (1...300).contains(grant.expiresIn)
         else { throw Issue.unconfirmed }
         try Task.checkCancellation()
-        // Persist only after invitation approval, before sending the videos.
-        // The invitation and upload ticket never enter the receipt store.
+        // Save the removal receipt before sending any clips, even if a later
+        // network interruption prevents confirmation. Never store the ticket.
         if receipts.removals[fingerprint] == nil {
             receipts.removals[fingerprint] = receipt
             try save(receipts)
@@ -181,10 +172,6 @@ final class PracticeUpload {
             throw MissingConfirmation()
         }
         pending = nil
-        invitation.withLock { if $0 == code { $0 = "" } }
-        if let saved = try? String(contentsOf: inviteFile, encoding: .utf8), Self.clean(saved) == code {
-            try? FileManager.default.removeItem(at: inviteFile)
-        }
     }
 
     func withdrawAll() async throws {
@@ -205,7 +192,7 @@ final class PracticeUpload {
     }
 
     private enum Action {
-        case ticket(String, String)
+        case ticket(digest: String, bytes: Int)
         case upload(String, Data)
         case withdraw
     }
@@ -217,11 +204,12 @@ final class PracticeUpload {
         if synthetic { request.setValue("1", forHTTPHeaderField: "X-Synthetic") }
         var expected = 200
         switch action {
-        case .ticket(let code, let digest):
+        case .ticket(let digest, let bytes):
             request.url = endpoint.deletingLastPathComponent().appendingPathComponent("ticket")
             request.httpMethod = "POST"
-            request.setValue("Bearer " + code, forHTTPHeaderField: "Authorization")
             request.setValue(digest, forHTTPHeaderField: "X-Content-SHA256")
+            request.setValue(Self.consent, forHTTPHeaderField: "X-Consent")
+            request.setValue(String(bytes), forHTTPHeaderField: "X-Upload-Bytes")
         case .upload(let grant, let body):
             expected = 201
             request.httpMethod = "POST"
@@ -241,11 +229,8 @@ final class PracticeUpload {
         }
         guard let http = response as? HTTPURLResponse else { throw Issue.unconfirmed }
         switch http.statusCode {
-        case 401, 403: throw Issue.invite
-        case 409:
-            if case .withdraw = action { throw Issue.busy }
-            throw Issue.used
-        case 429: throw Issue.busy
+        case 401, 403: throw Issue.unauthorized
+        case 409, 429: throw Issue.busy
         case 413: throw Issue.oversized
         case 415, 422: throw Issue.refused
         default: break
@@ -258,10 +243,6 @@ final class PracticeUpload {
         guard let result = try? JSONDecoder().decode(Confirmation.self, from: data),
               result.id == Self.digest(Data(receipt.utf8)) else { throw Issue.unconfirmed }
         return result
-    }
-
-    private static func clean(_ code: String) -> String {
-        code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
     private static func validHex(_ text: String, count: Int) -> Bool {

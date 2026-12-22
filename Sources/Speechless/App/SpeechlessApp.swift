@@ -233,8 +233,7 @@ final class SpeechlessApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // A new press is ignored while the previous take is encoding.
             // Disarming that press must not cancel the previous take.
             if let session=practice?.session {
-                if session.active { session.cancelTake() }
-                else { session.needsRelease=false }
+                if session.active || session.needsRelease { session.cancelTake() }
             }
         } else if arming {
             arming=false

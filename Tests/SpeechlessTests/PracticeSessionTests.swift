@@ -2,6 +2,18 @@ import AppKit
 import XCTest
 @testable import Speechless
 
+private final class PracticeSubmissionStub: PracticeSubmitting {
+    var configured = true
+    var offline = false
+    var attempts: [[PracticePhrase]] = []
+    var files: [[URL]] = []
+    func send(_ items: [(PracticePhrase, PracticeClip)]) async throws {
+        attempts.append(items.map { $0.0 })
+        files.append(items.map { $0.1.url })
+        if offline { throw URLError(.notConnectedToInternet) }
+    }
+}
+
 final class PracticeSessionTests: XCTestCase {
     private let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     private let suite = "dev.ajt.speechless.practice.tests." + UUID().uuidString
@@ -16,9 +28,8 @@ final class PracticeSessionTests: XCTestCase {
         try FileManager.default.removeItem(at: root)
     }
 
-    private func session(recorder:PracticeRecorder = PracticeRecorder(), reader: Reader? = nil) -> PracticeSession {
-        let client = PracticeUpload(endpoint: URL(string:"https://speechless.invalid/v1/practice"),
-                                    directory:root)
+    private func session(recorder: PracticeRecorder = PracticeRecorder(), reader: Reader? = nil,
+                         client: PracticeSubmissionStub = PracticeSubmissionStub()) -> PracticeSession {
         // Synthetic, synchronous sessions have no punctuation worker by default.
         let local = reader ?? Reader()
         if reader == nil { local.usePunctuation = false }
@@ -65,35 +76,20 @@ final class PracticeSessionTests: XCTestCase {
     }
 
     @MainActor
-    private func completePractice(_ practice: PracticeSession, _ recorder: PracticeRecorder) {
-        if practice.page == .playground { practice.start() }
-        for prompt in practice.phrases {
-            XCTAssertEqual(practice.phrase, prompt)
-            XCTAssertFalse(practice.training)
-            XCTAssertFalse(practice.recordsClip)
-            hold(practice, recorder)
-            practice.receive(.init(event: "final", id: 1, text: prompt.text))
-            practice.receive(.init(event: "boundary"))
-            XCTAssertTrue(practice.needsRelease)
-            practice.startTraining()
-            XCTAssertFalse(practice.training, "A held key must not arm training")
-            practice.release()
-            XCTAssertTrue(practice.accepted.isEmpty)
-        }
-        XCTAssertEqual(practice.page, .complete)
+    private func take(_ practice: PracticeSession, _ recorder: PracticeRecorder,
+                      releaseFirst: Bool = false) throws {
+        let prompt = practice.phrase
+        hold(practice, recorder)
+        if releaseFirst { practice.release() }
+        practice.receive(.init(event: "final", id: 1, text: prompt.text))
+        recorder.onComplete?(.success(try clip()))
+        practice.receive(.init(event: "boundary"))
     }
 
     @MainActor
-    private func startTraining(_ practice: PracticeSession, _ recorder: PracticeRecorder) {
-        completePractice(practice, recorder)
-        let originalIDs = Set(practice.phrases.map(\.id))
-        practice.startTraining()
-        XCTAssertEqual(practice.page, .prompt)
-        XCTAssertTrue(practice.training)
-        XCTAssertTrue(practice.recordsClip)
-        XCTAssertFalse(practice.canShare)
-        XCTAssertEqual(practice.index, 0)
-        XCTAssertTrue(originalIDs.isDisjoint(with: practice.phrases.map(\.id)))
+    private func settle(_ practice: PracticeSession) async throws {
+        for _ in 0..<200 where practice.sending { try await Task.sleep(nanoseconds: 2_000_000) }
+        XCTAssertFalse(practice.sending)
     }
 
     private func clip() throws -> PracticeClip {
@@ -118,7 +114,6 @@ final class PracticeSessionTests: XCTestCase {
         XCTAssertEqual(practice.transcript, "Hello there")
         XCTAssertFalse(practice.busy)
         XCTAssertTrue(practice.accepted.isEmpty)
-        XCTAssertTrue(practice.included.isEmpty)
         XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
         practice.start()
         XCTAssertEqual(practice.page, .prompt)
@@ -166,6 +161,7 @@ final class PracticeSessionTests: XCTestCase {
         practice.start()
         hold(practice, recorder)
         practice.release()
+        recorder.onComplete?(.success(try clip()))
         practice.receive(.init(event: "final", id: 1, text: "good evening everyone"))
         practice.receive(.init(event: "boundary"))
         reader.route(.init(event: "formatted", id: 1, text: "Good evening, everyone."))
@@ -173,6 +169,7 @@ final class PracticeSessionTests: XCTestCase {
         XCTAssertEqual(practice.index, 0)
         hold(practice, recorder)
         practice.release()
+        recorder.onComplete?(.success(try clip()))
         practice.receive(.init(event: "final", id: 2, text: practice.phrase.text.lowercased()))
         practice.receive(.init(event: "boundary"))
         XCTAssertEqual(practice.index, 1)
@@ -184,7 +181,7 @@ final class PracticeSessionTests: XCTestCase {
         let recorder = PracticeRecorder()
         let practice = session(recorder: recorder)
         defer { practice.dispose() }
-        startTraining(practice, recorder)
+        practice.start()
         let original = practice.phrase
         hold(practice, recorder)
         practice.release()
@@ -217,7 +214,7 @@ final class PracticeSessionTests: XCTestCase {
         let recorder = PracticeRecorder()
         let practice = session(recorder: recorder)
         defer { practice.dispose() }
-        startTraining(practice, recorder)
+        practice.start()
         var finishes = 0
         practice.onFinish = { finishes += 1 }
         hold(practice, recorder)
@@ -236,7 +233,8 @@ final class PracticeSessionTests: XCTestCase {
         XCTAssertEqual(practice.index, 1)
         XCTAssertTrue(practice.needsRelease)
         XCTAssertFalse(practice.processing)
-        practice.playground()
+        practice.confirmHold()
+        XCTAssertFalse(practice.active)
         XCTAssertEqual(practice.page, .prompt)
         practice.receive(ReaderEvent(event: "final", id: 1, text: phrase.text))
         practice.receive(ReaderEvent(event: "boundary"))
@@ -254,7 +252,7 @@ final class PracticeSessionTests: XCTestCase {
             let recorder = PracticeRecorder()
             let practice = session(recorder: recorder)
             defer { practice.dispose() }
-            startTraining(practice, recorder)
+            practice.start()
             hold(practice, recorder)
             practice.receive(ReaderEvent(event: "partial", id: 1, text: "Good"))
             let recorded = try clip()
@@ -279,7 +277,7 @@ final class PracticeSessionTests: XCTestCase {
             let recorder = PracticeRecorder()
             let practice = session(recorder: recorder)
             defer { practice.dispose() }
-            startTraining(practice, recorder)
+            practice.start()
             hold(practice, recorder)
             if partial {
                 practice.receive(ReaderEvent(event: "partial", id: 1, text: practice.phrase.text))
@@ -306,7 +304,7 @@ final class PracticeSessionTests: XCTestCase {
     func testCancellationAndDisposalDeletePendingAndLateClips() throws {
         let recorder = PracticeRecorder()
         let practice = session(recorder: recorder)
-        startTraining(practice, recorder)
+        practice.start()
         hold(practice, recorder)
         practice.release()
         let pending = try clip()
@@ -331,94 +329,180 @@ final class PracticeSessionTests: XCTestCase {
     }
 
     @MainActor
-    func testSixMatchesCompletePrivatelyAndShareRequiresSeparateConsent() throws {
-        let recorder = PracticeRecorder()
-        let practice = session(recorder: recorder)
-        startTraining(practice, recorder)
-        XCTAssertEqual(practice.phrases.count, 6)
-        for phrase in practice.phrases {
+    func testSixMatchesSendExactlyOnceAfterBothLastReleaseAndFinal() async throws {
+        for releaseFirst in [false, true] {
+            let recorder = PracticeRecorder()
+            let client = PracticeSubmissionStub()
+            let practice = session(recorder: recorder, client: client)
+            defer { practice.dispose() }
+            practice.start()
             XCTAssertEqual(practice.page, .prompt)
-            XCTAssertEqual(practice.phrase, phrase)
-            hold(practice, recorder)
-            practice.receive(ReaderEvent(event: "final", id: 1, text: phrase.text))
-            let recorded = try clip()
-            recorder.onComplete?(.success(recorded))
-            practice.receive(ReaderEvent(event: "boundary"))
-            XCTAssertTrue(practice.matched)
-            XCTAssertTrue(practice.needsRelease)
+            XCTAssertTrue(practice.recordsClip)
+            let set = practice.phrases
+            XCTAssertEqual(set.count, 6)
+            for i in 0..<6 {
+                XCTAssertEqual(practice.phrase, set[i])
+                try take(practice, recorder, releaseFirst: releaseFirst)
+                if i < 5 || !releaseFirst {
+                    XCTAssertFalse(practice.sending)
+                    XCTAssertEqual(practice.page, .prompt)
+                    XCTAssertTrue(client.attempts.isEmpty)
+                }
+                if !releaseFirst {
+                    XCTAssertTrue(practice.needsRelease)
+                    if i == 5 {
+                        XCTAssertTrue(practice.processing)
+                        XCTAssertEqual(practice.accepted.count, 5)
+                    }
+                    practice.release()
+                }
+            }
+            XCTAssertTrue(practice.sending)
+            XCTAssertFalse(practice.recordsClip)
+            XCTAssertEqual(practice.page, .transfer)
+            XCTAssertEqual(practice.accepted.map { $0.phrase }, set)
             practice.release()
+            practice.confirmHold()
+            practice.retryUpload()
+            practice.press(at: ProcessInfo.processInfo.systemUptime)
+            XCTAssertFalse(practice.active)
+            try await settle(practice)
+            XCTAssertEqual(practice.page, .finished)
+            XCTAssertEqual(client.attempts, [set])
+            XCTAssertTrue(practice.accepted.isEmpty)
+            XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
+            practice.press(at: ProcessInfo.processInfo.systemUptime)
+            practice.release()
+            XCTAssertFalse(practice.active)
+            XCTAssertFalse(practice.sending)
         }
-        XCTAssertEqual(practice.page, .share)
-        XCTAssertFalse(practice.recordsClip)
-        XCTAssertFalse(practice.validInvite)
-        XCTAssertEqual(practice.accepted.map { $0.phrase }, practice.phrases)
-        XCTAssertFalse(practice.sending)
-        XCTAssertFalse(practice.consent)
-        XCTAssertFalse(practice.canShare)
-        practice.invite = String(repeating: "a", count: 32)
-        XCTAssertFalse(practice.canShare)
-        practice.consent = true
-        XCTAssertTrue(practice.canShare)
-        practice.included = []
-        XCTAssertFalse(practice.canShare)
-        practice.included = [practice.phrases[0].id]
-        for invalid in ["", "bad", String(repeating: "z", count: 32)] {
-            practice.invite = invalid
-            XCTAssertFalse(practice.canShare)
-        }
-        practice.dispose()
-        XCTAssertTrue(practice.accepted.isEmpty)
-        XCTAssertTrue(practice.included.isEmpty)
-        XCTAssertFalse(practice.consent)
-        XCTAssertFalse(practice.uploader.hasReceipts)
-        XCTAssertEqual(practice.sharedCount, 0)
-        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
     }
 
     @MainActor
-    func testInvitationCannotArmRecordingDuringPrivatePractice() throws {
+    func testPlaygroundHoldAndStaleEventsCannotCarryIntoPractice() throws {
         let recorder = PracticeRecorder()
         let practice = session(recorder: recorder)
         defer { practice.dispose() }
-        practice.uploader.invite = String(repeating: "a", count: 32)
-        practice.startTraining()
+        hold(practice, recorder)
+        practice.start()
         XCTAssertEqual(practice.page, .playground)
         XCTAssertFalse(practice.recordsClip)
-        practice.start()
-        practice.startTraining()
-        XCTAssertFalse(practice.recordsClip)
         let unexpected = try clip()
-        hold(practice, recorder)
         recorder.onComplete?(.success(unexpected))
         XCTAssertFalse(FileManager.default.fileExists(atPath: unexpected.url.path))
         practice.cancelTake()
-        completePractice(practice, recorder)
+        practice.start()
+        XCTAssertEqual(practice.page, .prompt)
+        practice.press(at: 0)
+        practice.confirmHold()
+        practice.receive(.init(event: "final", id: 1, text: practice.phrase.text))
+        practice.receive(.init(event: "boundary"))
+        XCTAssertFalse(practice.active)
         XCTAssertTrue(practice.accepted.isEmpty)
-        XCTAssertTrue(practice.invite.isEmpty)
+        XCTAssertEqual(practice.index, 0)
+        practice.cue = .starting
+        let tap = try clip()
+        recorder.onComplete?(.success(tap))
+        practice.release()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: tap.url.path))
+        XCTAssertTrue(practice.accepted.isEmpty)
+        XCTAssertFalse(practice.busy)
+    }
+
+    @MainActor
+    func testSkippingWithSixthMatchAwaitingKeyUpDiscardsAllClips() throws {
+        let recorder = PracticeRecorder()
+        let client = PracticeSubmissionStub()
+        let practice = session(recorder: recorder, client: client)
+        var closed = false
+        practice.onClose = { closed = true }
+        practice.start()
+        for _ in 0..<5 { try take(practice, recorder, releaseFirst: true) }
+        try take(practice, recorder)
+        XCTAssertTrue(practice.processing)
+        XCTAssertTrue(practice.needsRelease)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path).count, 6)
+        practice.skip()
+        XCTAssertTrue(closed)
+        practice.release()
+        practice.retryUpload()
+        XCTAssertTrue(practice.accepted.isEmpty)
+        XCTAssertTrue(client.attempts.isEmpty)
         XCTAssertFalse(practice.sending)
-        XCTAssertFalse(practice.canShare)
         XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
     }
 
     @MainActor
-    func testReopeningSkipsPreviousTrainingAndPracticeWithoutRestoringConsent() {
+    func testEscapeDuringSixthMatchRequiresNewTakeAndSkipCancelsActiveCapture() throws {
         let recorder = PracticeRecorder()
-        let practice = session(recorder: recorder)
-        let previousPractice = Set(practice.phrases.map(\.id))
-        startTraining(practice, recorder)
-        let previousTraining = Set(practice.phrases.map(\.id))
-        practice.dispose()
+        let client = PracticeSubmissionStub()
+        let practice = session(recorder: recorder, client: client)
+        practice.start()
+        for _ in 0..<5 { try take(practice, recorder, releaseFirst: true) }
+        try take(practice, recorder)
+        practice.cancelTake()
+        practice.release()
+        XCTAssertEqual(practice.accepted.count, 5)
+        XCTAssertEqual(practice.index, 5)
+        XCTAssertFalse(practice.sending)
+        hold(practice, recorder)
+        practice.skip()
+        let late = try clip()
+        recorder.onComplete?(.success(late))
+        practice.release()
+        XCTAssertFalse(practice.busy)
+        XCTAssertTrue(client.attempts.isEmpty)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
+    }
 
-        let next = session(recorder: recorder)
+    @MainActor
+    func testFailedUploadWaitsForExplicitRetryOrSkip() async throws {
+        for retry in [false, true] {
+            let recorder = PracticeRecorder()
+            let client = PracticeSubmissionStub()
+            client.offline = true
+            let practice = session(recorder: recorder, client: client)
+            defer { practice.dispose() }
+            practice.start()
+            for _ in 0..<6 { try take(practice, recorder, releaseFirst: true) }
+            try await settle(practice)
+            XCTAssertEqual(practice.page, .transfer)
+            XCTAssertFalse(practice.message.isEmpty)
+            XCTAssertEqual(practice.accepted.count, 6)
+            practice.release()
+            practice.release()
+            XCTAssertFalse(practice.sending)
+            XCTAssertEqual(client.attempts.count, 1)
+            if retry {
+                client.offline = false
+                practice.retryUpload()
+                practice.retryUpload()
+                try await settle(practice)
+                XCTAssertEqual(client.attempts.count, 2)
+                XCTAssertEqual(client.files.first, client.files.last)
+                XCTAssertEqual(practice.page, .finished)
+            } else {
+                practice.skip()
+                practice.retryUpload()
+                XCTAssertFalse(practice.sending)
+                XCTAssertEqual(client.attempts.count, 1)
+            }
+            XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
+        }
+    }
+
+    @MainActor
+    func testReopeningSkipsPreviousPracticeAndStartsInPrivatePlayground() {
+        let practice = session()
+        practice.start()
+        let previous = Set(practice.phrases.map(\.id))
+        practice.skip()
+        let next = session()
         defer { next.dispose() }
-        XCTAssertFalse(next.training)
-        XCTAssertFalse(next.consent)
-        XCTAssertTrue(previousPractice.union(previousTraining).isDisjoint(with: next.phrases.map(\.id)))
-        startTraining(next, recorder)
-        XCTAssertTrue(previousTraining.isDisjoint(with: next.phrases.map(\.id)))
-        next.playground()
-        XCTAssertEqual(next.page, .prompt, "Never carry capture consent into the playground")
-        XCTAssertFalse(next.consent)
+        XCTAssertEqual(next.page, .playground)
+        XCTAssertFalse(next.recordsClip)
+        next.start()
+        XCTAssertTrue(previous.isDisjoint(with: next.phrases.map(\.id)))
     }
 
     @MainActor
@@ -454,22 +538,9 @@ final class PracticeSessionTests: XCTestCase {
             XCTAssertTrue(practice.matched)
             XCTAssertFalse(practice.busy)
             XCTAssertTrue(practice.accepted.isEmpty)
-            XCTAssertTrue(practice.included.isEmpty)
-            if i == 0 {
-                practice.playground()
-                practice.start()
-                XCTAssertEqual(practice.index, 1)
-            }
         }
         XCTAssertEqual(practice.page, .complete)
-        XCTAssertFalse(practice.canShare)
-        practice.startTraining()
-        XCTAssertEqual(practice.page, .complete)
-        XCTAssertFalse(practice.training)
-        let first = Set(practice.phrases.map(\.id))
-        practice.practiseAgain()
-        XCTAssertEqual(practice.page, .prompt)
-        XCTAssertTrue(first.isDisjoint(with: practice.phrases.map(\.id)))
+        XCTAssertFalse(practice.sending)
         XCTAssertFalse(practice.recordsClip)
         XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
     }

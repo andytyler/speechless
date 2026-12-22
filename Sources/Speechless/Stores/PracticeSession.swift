@@ -1,13 +1,19 @@
 import AVFoundation
 import Combine
 
-/// A practice take owns the local reader until its final result or cancellation.
-/// Only an explicit training opt-in allows temporary silent mouth clips.
-/// Playground and ordinary practice use in-memory landmark tracking.
+protocol PracticeSubmitting {
+    var configured: Bool { get }
+    func send(_ items: [(PracticePhrase, PracticeClip)]) async throws
+}
+
+extension PracticeUpload: PracticeSubmitting {}
+
+/// Playground is local. Each prompted clip requires a separate confirmed hold,
+/// and the set is submitted only once all six match and the last key is up.
 final class PracticeSession: ObservableObject {
-    enum Page: Equatable { case playground, prompt, complete, share, finished }
+    enum Page: Equatable { case playground, prompt, complete, transfer, finished }
     typealias Take = (phrase: PracticePhrase, clip: PracticeClip)
-    let uploader: PracticeUpload
+    private let uploader: PracticeSubmitting
     private static let practiceIDs = "lastPracticePromptIDs"
     private static let trainingIDs = "lastTrainingPromptIDs"
     private let prefs: UserDefaults
@@ -26,6 +32,7 @@ final class PracticeSession: ObservableObject {
     private var holdConfirmed = false
     private var watchdog: DispatchWorkItem?
     private var pressedAt: Double = 0
+    private var promptSince: Double = 0
     var onCue: ((CaptureCue?) -> Void)?
     var onFinish: (() -> Void)?
     var onClose: (() -> Void)?
@@ -34,7 +41,6 @@ final class PracticeSession: ObservableObject {
     var onRestart: (() -> Void)?
     @Published private(set) var page = Page.playground
     @Published private(set) var phrases: [PracticePhrase]
-    @Published private(set) var training = false
     @Published private(set) var index = 0
     @Published var cue: CaptureCue?
     @Published var pose = LipPose.rest
@@ -45,31 +51,17 @@ final class PracticeSession: ObservableObject {
     @Published var transcript = ""
     @Published var matched = false
     @Published private(set) var accepted: [Take] = []
-    @Published var included: Set<String> = []
-    @Published var consent = false
-    @Published var sending = false
-    @Published var invite = ""
-    @Published var sharedCount = 0
-    @Published var uploadUncertain = false
+    @Published private(set) var sending = false
     @Published var message = ""
     @Published var needsPermission = false
 
     var phrase: PracticePhrase { phrases[index] }
     var active: Bool { cue != nil }
     var busy: Bool { active || processing || needsRelease }
-    var recordsClip: Bool { !disposed && training && page == .prompt && uploader.configured }
-    var canShare: Bool {
-        !disposed && training && page == .share && !busy && !sending && consent &&
-        !included.isEmpty && included.isSubset(of: accepted.map { $0.phrase.id }) &&
-        uploader.configured && validInvite
-    }
-    var validInvite: Bool {
-        cleanInvite.utf8.count == 32 && cleanInvite.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
-    }
-    var cleanInvite: String { invite.trimmingCharacters(in:.whitespacesAndNewlines).lowercased() }
+    var recordsClip: Bool { !disposed && page == .prompt && uploader.configured }
 
     init(deviceID: String? = nil, reader: Reader, prefs: UserDefaults = .standard,
-         uploader: PracticeUpload = PracticeUpload(), recorder: PracticeRecorder = PracticeRecorder()) {
+         uploader: PracticeSubmitting = PracticeUpload(), recorder: PracticeRecorder = PracticeRecorder()) {
         self.deviceID = deviceID
         self.reader = reader
         self.prefs = prefs
@@ -100,7 +92,7 @@ final class PracticeSession: ObservableObject {
             }
             switch outcome {
             case .success(let clip):
-                guard self.recordsClip, self.pendingClip == nil else { Self.discard(clip); return }
+                guard self.recordsClip, self.holdConfirmed, self.pendingClip == nil else { Self.discard(clip); return }
                 self.pendingClip = clip
                 // The recorder may reach its ten-second limit before key-up.
                 if self.active { self.endCapture(automatic: true) }
@@ -111,7 +103,7 @@ final class PracticeSession: ObservableObject {
         }
     }
 
-    // Only IDs from the last two sets are remembered on this Mac. No
+    // Avoid repeating the last set from either mode of the previous release. No
     // participant identity, transcript or recording is needed to vary them.
     private static func freshPrompts(_ prefs: UserDefaults) -> [PracticePhrase] {
         let recent = [practiceIDs, trainingIDs].flatMap { (prefs.stringArray(forKey: $0) ?? []).suffix(6) }
@@ -119,37 +111,18 @@ final class PracticeSession: ObservableObject {
     }
 
     func start() {
-        guard !disposed, !busy, !training, page == .playground else { return }
-        if index == 0 { prefs.set(phrases.map(\.id), forKey: Self.practiceIDs) }
+        guard !disposed, !busy, page == .playground else { return }
+        prefs.set(phrases.map(\.id), forKey: Self.practiceIDs)
+        prefs.removeObject(forKey: Self.trainingIDs)
         clearFeedback()
+        promptSince = ProcessInfo.processInfo.systemUptime
         page = .prompt
     }
 
-    func playground() {
-        guard !disposed, !busy, !training, page == .prompt else { return }
-        clearFeedback()
-        page = .playground
-    }
-
-    func practiseAgain() {
-        beginNextSet(forTraining: false)
-    }
-
-    /// Invoked only by the optional recording button after private practice.
-    /// This permits local capture on Right Option, never an upload.
-    func startTraining() {
-        guard uploader.configured else { return }
-        beginNextSet(forTraining: true)
-    }
-
-    private func beginNextSet(forTraining: Bool) {
-        guard !disposed, !busy, page == .complete else { return }
-        clearFeedback()
-        index = 0
-        phrases = Self.freshPrompts(prefs)
-        training = forTraining
-        prefs.set(phrases.map(\.id), forKey: training ? Self.trainingIDs : Self.practiceIDs)
-        page = .prompt
+    func skip() {
+        guard !disposed, !sending, page == .prompt || page == .transfer else { return }
+        dispose()
+        onClose?()
     }
 
     func permissions(available: Bool, hint: String) {
@@ -176,7 +149,8 @@ final class PracticeSession: ObservableObject {
 
     // Only Right Option down in the focused practice window may start capture.
     func press(at time: Double) {
-        guard !disposed, page == .playground || page == .prompt, !busy, !readerFailed else { return }
+        guard !disposed, page == .playground || page == .prompt, !busy, !readerFailed,
+              time >= promptSince else { return }
         guard !needsPermission, AVCaptureDevice.authorizationStatus(for:.video) == .authorized else {
             onPermissions?()
             return
@@ -198,7 +172,8 @@ final class PracticeSession: ObservableObject {
         signal(.starting)
         let take = reader.beginPractice { [weak self] event in self?.receive(event) }
         reading = take
-        recorder.begin(captureClip: recordsClip)
+        // A tap, chord or stale key down must not create a training file.
+        if !recordsClip || holdConfirmed { recorder.begin(captureClip: recordsClip) }
         // An old camera callback cannot feed a later take. Both consumers see
         // the same ordered, post-key-down frames, including the hold buffer.
         let gate = CaptureOnset(pressedAt: pressedAt) { [weak recorder] data, stamp, early in
@@ -232,16 +207,21 @@ final class PracticeSession: ObservableObject {
     }
 
     func confirmHold() {
-        guard active else { return }
+        guard active, !holdConfirmed else { return }
         holdConfirmed = true
+        if recordsClip && onset != nil { recorder.begin(captureClip: true) }
         onset?.confirm()
         if hasRecordedFrame && cue != .position { signal(.recording) }
     }
 
     func release() {
+        let wasHeld = needsRelease
         needsRelease = false
-        guard active else { return }
-        if cue == .warming { cancelTake(); return }
+        guard active else {
+            if wasHeld && processing && recordsClip { resolve() }
+            return
+        }
+        if cue == .warming || !holdConfirmed { cancelTake(); return }
         endCapture(automatic: false)
     }
 
@@ -283,6 +263,12 @@ final class PracticeSession: ObservableObject {
     // If enabled, clip encoding can finish before or after recognition.
     private func resolve() {
         guard page == .prompt, processing, result.complete, !recordsClip || pendingClip != nil else { return }
+        // Wait for a physical key-up. Skip, Escape and lost focus can still
+        // invalidate the last clip while the user is holding Right Option.
+        if recordsClip && index == phrases.count - 1 && needsRelease {
+            watchdog?.cancel()
+            return
+        }
         let clip = pendingClip
         pendingClip = nil
         // Match only the reader's original words. Punctuation is for the
@@ -300,17 +286,15 @@ final class PracticeSession: ObservableObject {
         }
         finishReading()
         message = ""
-        if let clip {
-            accepted.append((phrase, clip))
-            included.insert(phrase.id)
-        }
+        if let clip { accepted.append((phrase, clip)) }
         matched = true
         transcript = ""
-        if index + 1 < phrases.count { index += 1 }
-        else if training {
-            invite = uploader.invite
-            consent = false
-            page = .share
+        if index + 1 < phrases.count {
+            promptSince = ProcessInfo.processInfo.systemUptime
+            index += 1
+        } else if recordsClip {
+            page = .transfer
+            sendSet()
         } else { page = .complete }
     }
 
@@ -330,6 +314,8 @@ final class PracticeSession: ObservableObject {
         watchdog?.cancel()
         reading?.cancel()
         reading = nil
+        holdConfirmed = false
+        hasRecordedFrame = false
         result = PracticeReadingResult()
         processing = false
     }
@@ -358,35 +344,40 @@ final class PracticeSession: ObservableObject {
         clearFeedback()
     }
 
-    func share() {
-        guard canShare, !disposed else { return }
-        let clips = accepted.filter { included.contains($0.phrase.id) }
-        guard !clips.isEmpty else { return }
+    func retryUpload() {
+        guard !message.isEmpty else { return }
+        sendSet()
+    }
+
+    private func sendSet() {
+        guard !disposed, !busy, !sending, page == .transfer, uploader.configured,
+              accepted.count == 6, accepted.map({ $0.phrase }) == phrases else { return }
+        let clips = accepted
         message = ""
-        uploader.invite = cleanInvite
         sending = true
         upload = Task { @MainActor [weak self,uploader] in
             do {
+                try Task.checkCancellation()
                 try await uploader.send(clips)
                 guard let self, !self.disposed else { return }
-                self.invite = ""
-                self.uploadUncertain = false
-                self.sharedCount = clips.count
                 self.clearFiles()
                 self.page = .finished
             } catch {
-                if error is PracticeUpload.MissingConfirmation { self?.uploadUncertain = true }
-                self?.message = error.localizedDescription
+                guard let self, !self.disposed else { return }
+                self.message = error.localizedDescription
             }
             self?.sending = false
+            self?.upload = nil
         }
     }
 
     func dispose() {
+        guard !disposed else { return }
         disposed = true
         cancelTake()
         recorder.cancel()
         upload?.cancel()
+        sending = false
         clearFiles()
     }
 
@@ -396,11 +387,7 @@ final class PracticeSession: ObservableObject {
 
     private func clearFiles() {
         for take in accepted { Self.discard(take.clip) }
-        training = false
         accepted = []
-        included = []
-        consent = false
-        invite = ""
         transcript = ""
         message = ""
     }

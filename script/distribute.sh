@@ -23,6 +23,19 @@ mkdir -p "$stage"
 sign() {
   codesign --force --options runtime --timestamp --sign "${SPEECHLESS_SIGN_IDENTITY:?Developer ID Application fingerprint is required}" "$@"
 }
+check_image() (
+  set -e
+  mountpoint="$(mktemp -d /private/tmp/Speechless-check.XXXXXXXX)"
+  hdiutil attach -nobrowse -readonly -mountpoint "$mountpoint" "$dmg"
+  trap 'hdiutil detach "$mountpoint" && rmdir "$mountpoint"' EXIT
+  [[ "$(readlink "$mountpoint/Applications")" == /Applications ]]
+  [[ "$(plutil -extract SpeechlessDisplayVersion raw "$mountpoint/Speechless.app/Contents/Info.plist")" == "$version" ]]
+  [[ "$(plutil -extract CFBundleShortVersionString raw "$mountpoint/Speechless.app/Contents/Info.plist")" == "${version%-research-preview}" ]]
+  codesign --verify --deep --strict "$mountpoint/Speechless.app"
+  if [[ "$1" == notarized ]]; then
+    spctl --assess --type execute --verbose=2 "$mountpoint/Speechless.app"
+  fi
+)
 case "${1:-}" in
   assemble)
     [[ ! -e "$app" ]] || { echo "Use a fresh stage"; exit 2; }
@@ -66,6 +79,7 @@ PY
     sign --identifier dev.ajt.speechless.diskimage "$dmg"
     codesign --verify -v "$dmg"
     hdiutil verify "$dmg"
+    check_image signed
     ;;
   submit)
     if [[ -s "$stage/submission.json" ]]; then
@@ -90,14 +104,7 @@ PY
     xcrun stapler validate "$dmg"
     codesign --verify --strict "$dmg"
     spctl --assess -v -t open --context context:primary-signature "$dmg"
-    mountpoint="$(mktemp -d /private/tmp/Speechless-check.XXXXXXXX)"
-    hdiutil attach -nobrowse -readonly -mountpoint "$mountpoint" "$dmg"
-    trap 'hdiutil detach "$mountpoint" && rmdir "$mountpoint"' EXIT
-    [[ "$(readlink "$mountpoint/Applications")" == /Applications ]]
-    [[ "$(plutil -extract SpeechlessDisplayVersion raw "$mountpoint/Speechless.app/Contents/Info.plist")" == "$version" ]]
-    [[ "$(plutil -extract CFBundleShortVersionString raw "$mountpoint/Speechless.app/Contents/Info.plist")" == "${version%-research-preview}" ]]
-    codesign --verify --deep --strict "$mountpoint/Speechless.app"
-    spctl --assess --type execute --verbose=2 "$mountpoint/Speechless.app"
+    check_image notarized
     (cd "$stage" && shasum -a 256 "$(basename "$dmg")" > SHA256SUMS.txt)
     ;;
   *) echo "Choose assemble, image, submit, staple, or verify"; exit 2 ;;

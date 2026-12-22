@@ -16,9 +16,11 @@ Double-tap Right Option for hands-free dictation. Tap it again to finish. The me
 
 ## Practice and training
 
-Try a sentence in Playground, then practise six short phrases. Each round draws from 66 prompts. The reader sees the camera frames. The app compares its final words with the prompt and asks you to retry if they don’t match.
+Playground lets you try a sentence without saving or pasting anything. Choose **Practise six phrases** to help improve Speechless. Each set draws six prompts from 66 and skips the previous set on this Mac.
 
-After practice you can opt into six new training phrases. Review the silent mouth clips and choose which to share with an invitation code. Each selected clip travels with its sentence ID so the service can attach the original words. Speechless keeps no everyday dictation history. Your clipboard and the app you paste into can retain the text.
+Hold Right Option to record and share each prompted phrase. Speechless checks your words on device and asks you to retry a mismatch. After all six match and you release the key, it sends the silent mouth clips and their sentence IDs together. **Skip** discards the unfinished set. You can remove shared clips in Settings.
+
+Speechless keeps no everyday dictation history. Your clipboard and the app you paste into can retain the text.
 
 ## Build locally
 
