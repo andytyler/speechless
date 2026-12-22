@@ -69,6 +69,7 @@ final class CaptureShortcut: ObservableObject {
     private var sequence = TapSequence()
     var locked: Bool {sequence.locked}
     private var tap: CFMachPort?
+    private var tapHasAccessibility = false
     private var source: CFRunLoopSource?
     private var gesture = RightOptionGesture()
     private var timer: Timer?
@@ -76,19 +77,21 @@ final class CaptureShortcut: ObservableObject {
 
     /// Retrying after a privacy settings change never registers a different key.
     func start() {
-        guard AXIsProcessTrusted() || CGPreflightListenEventAccess() else {
+        let trusted = AXIsProcessTrusted()
+        guard trusted || CGPreflightListenEventAccess() else {
             unregisterTap()
             report("Right Option needs Accessibility")
             return
         }
-        guard !isRegistered else { report(nil); return }
+        guard !isRegistered || tapHasAccessibility != trusted else { report(nil); return }
         unregisterTap()
-        if installTap() {
+        if installTap(trusted: trusted) {
+            tapHasAccessibility = trusted
             report(nil)
         } else {
             unregisterTap()
             report(CGPreflightListenEventAccess()
-                ? "Right Option unavailable · Relaunch Speechless"
+                ? "Right Option disconnected · Retry in Speechless"
                 : "Right Option needs Input Monitoring")
         }
     }
@@ -104,11 +107,11 @@ final class CaptureShortcut: ObservableObject {
 
     /// Suppress only the Escape that cancels Speechless. No characters are read.
     /// Without Accessibility the listen-only tap still cancels our capture.
-    private func installTap() -> Bool {
+    private func installTap(trusted: Bool) -> Bool {
         let events: [CGEventType] = [.flagsChanged, .keyDown, .keyUp, .leftMouseDown, .rightMouseDown, .otherMouseDown]
         let mask = events.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
         guard let port = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
-                                            options: AXIsProcessTrusted() ? .defaultTap : .listenOnly, eventsOfInterest: mask,
+                                            options: trusted ? .defaultTap : .listenOnly, eventsOfInterest: mask,
                                             callback: { _, type, event, context in
             if let context {
                 let owner = Unmanaged<CaptureShortcut>.fromOpaque(context).takeUnretainedValue()

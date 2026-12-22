@@ -132,28 +132,61 @@ struct WelcomeView: View {
 }
 
 struct SetupAccess: Equatable {
+    enum Step { case accessibility, inputMonitoring, reconnect, camera, ready }
+
     let needsAccessibility: Bool
     let camera: AVAuthorizationStatus
+    var needsInputMonitoring = false
+    var needsShortcutRetry = false
 
-    var action: String {
-        if needsAccessibility { return "Enable Accessibility" }
-        switch camera {
-        case .notDetermined: return "Allow camera access"
-        case .authorized: return "Check Right Option"
-        default: return "Open camera settings"
+    var step: Step {
+        if needsAccessibility { return .accessibility }
+        if needsInputMonitoring { return .inputMonitoring }
+        if needsShortcutRetry { return .reconnect }
+        return camera == .authorized ? .ready : .camera
+    }
+
+    var pane: String? {
+        switch step {
+        case .accessibility: return "Accessibility"
+        case .inputMonitoring: return "Input Monitoring"
+        default: return nil
         }
     }
 
+    var action: String {
+        if let pane { return "Open \(pane) Settings" }
+        if step == .reconnect { return "Check Right Option" }
+        if step == .ready { return "Continue" }
+        return camera == .notDetermined ? "Allow camera access" : "Open camera settings"
+    }
+
     var instruction: String {
-        if needsAccessibility {
-            return "In Privacy & Security → Accessibility, turn on Speechless."
+        switch step {
+        case .accessibility: return "Speechless uses this to detect Right Option and paste where you type."
+        case .inputMonitoring: return "This lets Speechless detect Right Option while you use other apps."
+        case .reconnect: return "Accessibility is on. Check the shortcut to continue."
+        case .ready: return "All permissions are on."
+        case .camera:
+            switch camera {
+            case .notDetermined: return "Click Allow when macOS asks for camera access."
+            case .restricted: return "Camera access is restricted on this Mac. Check with your administrator."
+            default: return "In Privacy & Security → Camera, turn on Speechless."
+            }
         }
-        switch camera {
-        case .notDetermined: return "Click Allow when macOS asks for camera access."
-        case .authorized: return "If Right Option doesn’t connect, quit Speechless and open it again."
-        case .restricted: return "Camera access is restricted on this Mac. Check with your administrator."
-        default: return "In Privacy & Security → Camera, turn on Speechless."
+    }
+}
+
+extension SetupAccess.Step {
+    var settingsURL: URL? {
+        let pane: String
+        switch self {
+        case .accessibility: pane = "Privacy_Accessibility"
+        case .inputMonitoring: pane = "Privacy_ListenEvent"
+        case .camera: pane = "Privacy_Camera"
+        case .reconnect, .ready: return nil
         }
+        return URL(string: "x-apple.systempreferences:com.apple.preference.security?" + pane)
     }
 }
 
@@ -161,11 +194,13 @@ private struct PermissionView: View {
     @ObservedObject var session: PracticeSession
 
     var body: some View {
-        // Re-evaluate after a trip to System Settings, even if its window
-        // remains active. This never requests permission or starts capture.
-        TimelineView(.periodic(from: .now, by: 1)) { _ in
+        // Check the running process while System Settings is frontmost too.
+        // Reading permission state never requests access or starts the camera.
+        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
             let access = SetupAccess(needsAccessibility: session.needsAccessibility(),
-                                     camera: AVCaptureDevice.authorizationStatus(for: .video))
+                                     camera: AVCaptureDevice.authorizationStatus(for: .video),
+                                     needsInputMonitoring: session.needsInputMonitoring(),
+                                     needsShortcutRetry: session.needsShortcutRetry())
             SetupAccessView(access: access) { session.onPermissions?() }
         }
     }
@@ -174,12 +209,90 @@ private struct PermissionView: View {
 struct SetupAccessView: View {
     let access: SetupAccess
     let enable: () -> Void
+    private let app = Bundle.main.bundleURL
+    private var name: String { app.pathExtension == "app" ? app.lastPathComponent : "Speechless.app" }
 
     var body: some View {
         VStack(spacing: 0) {
             Wordmark()
             Spacer()
-            Text("Set up permissions.")
+            if let pane = access.pane {
+                guidance(for: pane)
+            } else {
+                remainingAccess
+            }
+        }
+    }
+
+    private func guidance(for pane: String) -> some View {
+        Group {
+            Text("Allow \(pane).")
+                .font(.system(size: 36, weight: .semibold)).tracking(-1)
+                .accessibilityAddTraits(.isHeader)
+            Text(access.instruction)
+                .font(.system(size: 15)).foregroundStyle(Color(white: 0.76))
+                .multilineTextAlignment(.center).frame(width: 535).padding(.top, 10)
+            // This is an illustration of the next action in System Settings.
+            // Clicking anywhere on it opens the same pane as the primary button.
+            Button(action: enable) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 9) {
+                        Image(systemName: "gearshape.fill").font(.system(size: 15))
+                        Text("Privacy & Security")
+                        Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+                        Text(pane).foregroundStyle(.white)
+                    }
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Color(white: 0.75)).frame(height: 46)
+                    Divider()
+                    HStack(spacing: 11) {
+                        Image(nsImage: NSApp.applicationIconImage)
+                            .resizable().scaledToFit().frame(width: 35, height: 35)
+                        Text(name).lineLimit(1).truncationMode(.middle)
+                            .font(.system(size: 15, weight: .medium))
+                        Spacer()
+                        Text("Turn on").font(.system(size: 13, weight: .medium))
+                        Image(systemName: "arrow.right").font(.system(size: 13, weight: .semibold))
+                        Capsule().fill(.white)
+                            .frame(width: 38, height: 22)
+                            .overlay(alignment: .trailing) {
+                                Circle().fill(Color(white: 0.15)).frame(width: 18, height: 18)
+                                    .padding(.trailing, 2)
+                            }
+                    }.frame(height: 68)
+                }
+                .padding(.horizontal, 20).frame(width: 445)
+                .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.white.opacity(0.11)))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open \(pane) Settings. Turn on the switch next to \(name).")
+            .padding(.top, 32)
+            Button(action: enable) {
+                HStack(spacing: 8) {
+                    Text(access.action)
+                    Image(systemName: "arrow.up.right").font(.system(size: 12, weight: .semibold))
+                }
+            }.buttonStyle(SetupAction()).keyboardShortcut(.defaultAction).padding(.top, 28)
+            Spacer()
+            Text("If Speechless isn’t listed, click **+** in Settings to add it.")
+                .font(.system(size: 13)).foregroundStyle(Color(white: 0.72))
+            Button {
+                NSWorkspace.shared.activateFileViewerSelecting([app])
+            } label: {
+                HStack(spacing: 5) {
+                    Text("Show \(name) in Finder").lineLimit(1).truncationMode(.middle)
+                    Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .semibold))
+                }.font(.system(size: 13, weight: .medium))
+            }
+            .buttonStyle(.plain).help(app.path)
+            .padding(.top, 8).padding(.bottom, 35)
+        }
+    }
+
+    private var remainingAccess: some View {
+        Group {
+            Text(access.step == .camera ? "Camera access." : "Right Option.")
                 .font(.system(size: 36, weight: .semibold)).tracking(-1)
                 .accessibilityAddTraits(.isHeader)
             Text("Your Mac reads your lips locally. The microphone stays off.")

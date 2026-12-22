@@ -6,7 +6,7 @@ Dictate on your Mac by moving your lips. Speechless reads the camera on device, 
 
 ## Get started
 
-On an Apple silicon Mac running macOS 14 or later, drag Speechless into Applications. Open the app, choose your models, then allow Camera and Accessibility. The required models take about 207 MB to download, or 1.22 GB with the recommended extras.
+On an Apple silicon Mac running macOS 14 or later, drag Speechless into Applications. Choose your models. Click **Open Accessibility Settings**, turn on **Speechless**, then return to the app and allow camera access. The required models take about 207 MB to download, or 1.22 GB with the recommended extras.
 
 1. Place the cursor in a text field and hold **Right Option**.
 2. Wait for the red flash. Speak very quietly and naturally. Keep your face in view.
@@ -18,7 +18,7 @@ Double-tap Right Option for hands-free dictation. Tap it again to finish. The me
 
 Playground lets you try a sentence without saving or pasting anything. Choose **Practise six phrases** to help improve Speechless. Each set draws six prompts from 66 and skips the previous set on this Mac.
 
-Hold Right Option to record and share each prompted phrase. Speechless checks your words on device and asks you to retry a mismatch. After all six match and you release the key, it sends the silent mouth clips and their sentence IDs together. **Skip** discards the unfinished set. You can remove shared clips in Settings.
+Hold Right Option to record and share each prompted phrase. Speechless checks your words on device and asks you to retry a mismatch. After all six match and you release the key, it sends the silent mouth clips and their sentence IDs together. **Skip** discards the unfinished set.
 
 Speechless keeps no everyday dictation history. Your clipboard and the app you paste into can retain the text.
 

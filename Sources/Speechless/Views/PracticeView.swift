@@ -97,8 +97,7 @@ struct PracticeView: View {
         if session.recordsClip {
             return "After all six matches, we save these silent mouth clips on our server to train Speechless.\nEveryday dictation isn’t saved."
         }
-        return guided ? "Practice stays on this Mac. Video and captions aren’t saved or pasted."
-                      : "Playground stays on this Mac. Video and captions aren’t saved or pasted."
+        return "Nothing is saved or pasted."
     }
 
     private var progress: some View {

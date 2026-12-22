@@ -22,13 +22,13 @@ private extension ModelGroup {
     var terms: (String, URL) {
         switch self {
         case .reader:
-            return ("Non-commercial research", URL(string: "https://huggingface.co/eschmechel/auto-avsr-lrs3-vsr-int8-onnx")!)
+            return ("Model card", URL(string: "https://huggingface.co/eschmechel/auto-avsr-lrs3-vsr-int8-onnx")!)
         case .tracking:
             return ("Model card", URL(string: "https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker")!)
         case .flare:
-            return ("CC BY-NC 4.0", URL(string: "https://huggingface.co/krane5555/ghostwriter-flare/tree/373e73efcc3fc801af34ffcc9f6a1b2f72f83af0")!)
+            return ("Model card", URL(string: "https://huggingface.co/krane5555/ghostwriter-flare/tree/373e73efcc3fc801af34ffcc9f6a1b2f72f83af0")!)
         case .punctuation:
-            return ("Apache 2.0", URL(string: "https://huggingface.co/1-800-BAD-CODE/punctuation_fullstop_truecase_english")!)
+            return ("Model card", URL(string: "https://huggingface.co/1-800-BAD-CODE/punctuation_fullstop_truecase_english")!)
         }
     }
 }
@@ -91,8 +91,7 @@ struct ModelPicker: View {
                 Label(setup.error, systemImage: "exclamationmark.triangle")
                     .lineLimit(2).help(setup.error)
             } else {
-                Text("Auto-AVSR is for non-commercial research. FLARE weights are non-commercial.")
-                Text(setup.hint.isEmpty ? "RAM estimates vary. You can change these choices in Settings → Models." : setup.hint)
+                Text(setup.hint.isEmpty ? "Change your selection anytime in Settings → Models." : setup.hint)
             }
         }
         .font(.system(size: 12)).foregroundStyle(secondary)

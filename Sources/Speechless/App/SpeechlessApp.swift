@@ -113,13 +113,8 @@ final class SpeechlessApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.shortcut.checkConnection()
             if self.started || self.practice?.session.active == true { self.hud.checkCaptureVisibility() }
             if self.holding { self.checkTracking() }
-            if let window=self.practice, window.window.isKeyWindow {
-                if self.pendingRight && !window.session.active { self.shortcut.start() }
-                if window.session.needsPermission {
-                    if self.permissionsReady {
-                        window.session.permissions(available:true,hint:"")
-                    }
-                }
+            if let window=self.practice, window.window.isVisible {
+                self.refreshPracticeAccess()
                 return
             }
             guard !self.started,!self.waiting,!self.arming,self.waitingForReader==nil,self.studio.ready else{return}
@@ -147,12 +142,16 @@ final class SpeechlessApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         configureReader()
-        if !replayMode && testDir == nil && (firstRun || CommandLine.arguments.contains("--practice")) {
+        if !replayMode && testDir == nil && (firstRun || !permissionsReady || CommandLine.arguments.contains("--practice")) {
             openPractice()
         } else {
             hud.display("Speechless","Warming up…",tone:.busy)
         }
     }
+    func applicationDidBecomeActive(_ notification: Notification) {
+        refreshPracticeAccess()
+    }
+
     func applicationWillTerminate(_ note:Notification) {
         models.dismiss()
         practice?.session.dispose()
@@ -179,7 +178,28 @@ final class SpeechlessApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private var needsCamera:Bool { AVCaptureDevice.authorizationStatus(for:.video) != .authorized }
     private var needsAX:Bool { !paste.trusted && (pendingRight || prefs.bool(forKey:"pasteOnRelease")) }
-    private var permissionsReady: Bool { !pendingRight && !needsAX && !needsCamera }
+    private var setupAccess: SetupAccess {
+        let reconnect = pendingRight && !needsAX
+        let input = reconnect && !CGPreflightListenEventAccess()
+        return SetupAccess(needsAccessibility: needsAX, camera: AVCaptureDevice.authorizationStatus(for:.video),
+                           needsInputMonitoring: input, needsShortcutRetry: reconnect && !input)
+    }
+    private var permissionsReady: Bool { setupAccess.step == .ready }
+
+    // System Settings usually owns focus when access changes. Observe without
+    // prompting or opening the camera, and leave in-flight gestures alone.
+    private func refreshPracticeAccess() {
+        guard let session = practice?.session, !replayMode, !started, !waiting, !arming,
+              waitingForReader == nil, !practicePress, !session.busy, !session.sending,
+              session.page == .playground || session.page == .prompt else { return }
+        shortcut.start()
+        let access = setupAccess
+        let ready = access.step == .ready
+        let wasReady = !session.needsPermission
+        guard wasReady != ready else { return }
+        session.permissions(available: ready, hint: ready ? "" : access.instruction)
+        updateIcon()
+    }
 
     private func refreshSetup(force:Bool=false) {
         guard !replayMode else{return}
@@ -515,7 +535,7 @@ final class SpeechlessApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let token=session
         paste.deliver(text,paste:pasteWanted) { [weak self] result in
             guard let self,self.session==token else{return}
-            let msg=self.pasteWanted && !self.paste.trusted ? "Copied · enable Accessibility for auto-paste" : result
+            let msg=self.pasteWanted && !self.paste.trusted && result.hasPrefix("Copied") ? "Copied · enable Accessibility for auto-paste" : result
             self.hud.display(text,msg,tone:.done,seconds:2.8)
         }
     }
@@ -552,7 +572,7 @@ extension SpeechlessApp {
         } else if !studio.ready {
             item(menu,"Warming up…")
         } else if needsAX {
-            item(menu,"Enable Accessibility…",#selector(permission))
+            item(menu,"Open Accessibility Settings…",#selector(permission))
         } else if pendingRight {
             if !CGPreflightListenEventAccess() {item(menu,"Enable Input Monitoring…",#selector(permission))}
             item(menu,"Retry Right Option",#selector(retrySetup))
@@ -623,21 +643,33 @@ extension SpeechlessApp {
             requestedCamera=true
             AVCaptureDevice.requestAccess(for:.video){ _ in DispatchQueue.main.async {
                 self.requestedCamera=false
-                if !self.started && !self.waiting { self.refreshSetup(force:true) }
+                if self.practice != nil { self.refreshPracticeAccess() }
+                else if !self.started && !self.waiting { self.refreshSetup(force:true) }
             } }
-        } else { NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Camera")!) }
+        } else { openPrivacyPane(.camera) }
     }
+    private func openPrivacyPane(_ step: SetupAccess.Step) {
+        guard let destination = step.settingsURL else { return }
+        if !NSWorkspace.shared.open(destination) {
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security")!)
+        }
+    }
+
     @objc private func permission(){
-        if paste.trusted && pendingRight {
-            NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!)
+        if paste.trusted {
+            if setupAccess.step == .inputMonitoring {
+                _ = CGRequestListenEventAccess()
+                openPrivacyPane(.inputMonitoring)
+            }
+            else { retrySetup() }
             return
         }
-        if !paste.trusted && !requestedAccess {
+        if !requestedAccess {
             requestedAccess=true
             paste.requestPermission()
-        } else {
-            NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
         }
+        // The prompt alone can be suppressed after an earlier denial.
+        openPrivacyPane(.accessibility)
     }
     @objc private func openAcknowledgements() {
         if let url = Bundle.main.url(forResource:"Acknowledgements",withExtension:"txt") {
@@ -744,12 +776,13 @@ extension SpeechlessApp {
         hud.hide()
         let session=PracticeSession(deviceID:prefs.string(forKey:"device"),reader:studio.reader)
         session.updateReader(ready:studio.ready,failed:studio.failed)
-        session.permissions(available:permissionsReady,
-                            hint:permissionsReady ? "" : pendingRight || needsAX ? "Enable Right Option to get started." : "Allow camera access to get started.")
-        let controller=PracticeWindow(session:session,setup:models)
-        practice=controller
         session.onPermissions={ [weak self] in self?.checkPracticePermissions() }
         session.needsAccessibility={ [weak self] in self?.needsAX ?? true }
+        session.needsInputMonitoring={ [weak self] in self?.setupAccess.step == .inputMonitoring }
+        session.needsShortcutRetry={ [weak self] in self?.setupAccess.step == .reconnect }
+        session.permissions(available:permissionsReady, hint:permissionsReady ? "" : setupAccess.instruction)
+        let controller=PracticeWindow(session:session,setup:models)
+        practice=controller
         session.onRestart={ [weak self] in self?.restartReader() }
         session.onFinish={ [weak self] in self?.haptics.finish() }
         session.onCue={ [weak self] cue in
@@ -792,21 +825,12 @@ extension SpeechlessApp {
     }
 
     private func checkPracticePermissions() {
-        guard let session=practice?.session else {return}
-        shortcut.start()
-        if pendingRight || needsAX {
-            session.permissions(available:false,hint:"Enable Speechless in Privacy & Security → Accessibility.")
-            permission()
-        } else if needsCamera {
-            session.permissions(available:false,hint:"Allow Speechless in Privacy & Security → Camera.")
-            if AVCaptureDevice.authorizationStatus(for:.video) == .notDetermined {
-                Task { @MainActor [weak self,weak session] in
-                    if await AVCaptureDevice.requestAccess(for:.video), self?.permissionsReady == true {
-                        session?.permissions(available:true,hint:"")
-                    }
-                }
-            } else { allowCamera() }
-        } else {session.permissions(available:true,hint:"")}
+        guard let session=practice?.session, !session.busy else {return}
+        switch setupAccess.step {
+        case .accessibility, .inputMonitoring: permission()
+        case .reconnect, .ready: refreshPracticeAccess()
+        case .camera: allowCamera()
+        }
     }
 
     @objc private func removePractice() {

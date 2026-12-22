@@ -38,6 +38,8 @@ final class PracticeSession: ObservableObject {
     var onClose: (() -> Void)?
     var onPermissions: (() -> Void)?
     var needsAccessibility: () -> Bool = { true }
+    var needsInputMonitoring: () -> Bool = { false }
+    var needsShortcutRetry: () -> Bool = { false }
     var onRestart: (() -> Void)?
     @Published private(set) var page = Page.playground
     @Published private(set) var phrases: [PracticePhrase]
