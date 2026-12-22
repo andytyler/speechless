@@ -145,7 +145,7 @@ struct PracticeView: View {
             HStack(spacing: 10) {
                 ProgressView().controlSize(.small)
                 Text(session.processing ? (session.needsRelease ? "Release Right Option" : "Reading…")
-                     : session.cue?.title ?? "Loading reader…")
+                     : session.cue?.title ?? "Getting ready…")
             }.fontWeight(.medium)
         } else if ready {
             HStack(spacing: 9) {

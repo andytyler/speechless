@@ -1,5 +1,4 @@
 """Local truecasing and punctuation for live captions and finished dictation."""
-from pathlib import Path
 from queue import SimpleQueue
 import re
 from threading import Thread
@@ -68,7 +67,7 @@ class PunctuationWorker:
     _WARM = object()
     _UNLOAD = object()
 
-    def __init__(self, emit, warm=False, folder=Path("punctuation")):
+    def __init__(self, emit, *, folder, warm=False):
         self.emit = emit
         self.folder = folder
         self.jobs = SimpleQueue()

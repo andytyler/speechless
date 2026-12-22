@@ -13,7 +13,7 @@ import torch
 from torch import nn
 
 from .convnext import ConvEncoderT
-from .qwen_conformer import Qwen2ConvEncoder
+from .conformer import ConvEncoder
 
 EMBED_DIM = 768
 CROP = 88
@@ -44,7 +44,7 @@ class FlareEncoder(nn.Module):
         self.feature_extractor_video_lip = _StreamFrontend()
         self.layer_norm = nn.LayerNorm(EMBED_DIM * 3)
         self.post_extract_proj = nn.Linear(EMBED_DIM * 3, EMBED_DIM)
-        self.encoder = Qwen2ConvEncoder(cfg)
+        self.encoder = ConvEncoder(cfg)
 
     def forward(self, lip: torch.Tensor | None, face: torch.Tensor | None) -> torch.Tensor:
         """lip, face: B×1×T×88×88 normalised frames, either may be None. Returns B×T×768."""

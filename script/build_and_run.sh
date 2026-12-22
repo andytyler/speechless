@@ -5,6 +5,12 @@ name=Speechless
 bundle="$PWD/dist/$name.app"
 mode="${1:-run}"
 exe=SpeechlessHUD
+flare_assets="${SPEECHLESS_FLARE_DIR:-$PWD/.build/flare-large-mit}"
+if [[ ! -f "$flare_assets/manifest.json" ]]; then
+  echo "Prepare FLARE first. See the developer build instructions in README.md." >&2
+  exit 1
+fi
+python3 -B script/convert_flare.py --verify --out "$flare_assets"
 if [[ "$mode" == --package || "$mode" == --release-layout ]]; then
   bundle="${2:?Provide a staging directory}/$name.app"
   [[ ! -e "$bundle" ]] || { echo "Staging bundle already exists" >&2; exit 1; }
@@ -22,6 +28,11 @@ if [[ "$mode" == --release-layout ]]; then
   /usr/bin/strip -S "$bundle/Contents/MacOS/$exe"
 fi
 cp -R Engine/. "$bundle/Contents/Resources/Engine/"
+mkdir -p "$bundle/Contents/Resources/FLARE"
+for asset in LICENSE manifest.json decoder.safetensors encoder.safetensors landmarks.task english.model english.onnx; do
+  cp "$flare_assets/$asset" "$bundle/Contents/Resources/FLARE/$asset"
+done
+python3 -B script/convert_flare.py --verify --out "$bundle/Contents/Resources/FLARE"
 find "$bundle/Contents/Resources/Engine" -type f \( -name '*.pyc' -o -name .DS_Store \) -delete
 if [[ ! -f .build/Speechless.icns || script/Icon.swift -nt .build/Speechless.icns ]]; then
   swift script/Icon.swift .build/Speechless.iconset
@@ -40,9 +51,9 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>dev.ajt.speechless.overlay</string>
 <key>CFBundleIconFile</key><string>Speechless</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.12.1</string>
-<key>SpeechlessDisplayVersion</key><string>0.12.1-research-preview</string>
-<key>CFBundleVersion</key><string>19</string>
+<key>CFBundleShortVersionString</key><string>0.13.0</string>
+<key>SpeechlessDisplayVersion</key><string>0.13.0-research-preview</string>
+<key>CFBundleVersion</key><string>21</string>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 <key>LSMultipleInstancesProhibited</key><true/>

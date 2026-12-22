@@ -81,7 +81,6 @@ final class Studio: ObservableObject {
     @Published var failed = false
     @Published var warning = ""
     @Published var phrases: [Phrase] = []
-    @Published var llm = "off"
     @Published var active = false
     @Published var found = false
     @Published var motion = 0.0
@@ -107,7 +106,7 @@ final class Studio: ObservableObject {
     }
     func restart() {
         stop(1)
-        ready = false; failed = false; llm = "off"; warning = ""
+        ready = false; failed = false; warning = ""
         do { try reader.start() }
         catch { failed = true; warning = error.localizedDescription }
     }
@@ -189,9 +188,6 @@ final class Studio: ObservableObject {
         case "ready":
             ready = true
         case "reset": phrases.removeAll()
-        case "llm":
-            llm = text
-            if llm == "failed" { warning = "FLARE-LLM couldn’t load. Using FLARE instead." }
         case "error", "status": warning = text
         case "exited":
             ready = false; failed = true

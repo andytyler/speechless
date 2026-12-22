@@ -143,6 +143,19 @@ def copy_tree(src, dst, ignore):
     shutil.copytree(src, dst, ignore=skips, copy_function=shutil.copyfile)
 
 
+def defer_plotting(packages):
+    """Avoid building a font cache when the face tracker starts."""
+    drawing = packages / "mediapipe/tasks/python/vision/drawing_utils.py"
+    text = drawing.read_text()
+    statement = "import matplotlib.pyplot as plt"
+    if "# Speechless: defer" in text:
+        return
+    if text.count(statement) != 1 or text.count("  plt.figure(") != 1:
+        raise RuntimeError("Check MediaPipe drawing imports before packaging")
+    drawing.write_text(text.replace(statement, "# Speechless: defer plotting imports until plot_landmarks is called.")
+                           .replace("  plt.figure(", "  " + statement + "\n  plt.figure("))
+
+
 def assemble(build, output):
     pyroot = build / "python"
     libs = output / "lib/python3.12"
@@ -159,6 +172,7 @@ def assemble(build, output):
               or p.suffix in {".c", ".cpp", ".h", ".hpp"})
     cv2 = build / "cvbuild/out/lib/python3/cv2.cpython-312-darwin.so"
     shutil.copyfile(cv2, packages / cv2.name)
+    defer_plotting(packages)
     copy_notices(build, output, packages)
     audit(output)
 
@@ -177,7 +191,7 @@ def copy_notices(build, output, packages):
         shutil.copyfile(cv / path, notices / name)
 
     # Some wheels declare the Apache Software License but omit its text.
-    for name in ("flatbuffers", "safetensors", "sentencepiece", "tokenizers"):
+    for name in ("flatbuffers", "safetensors", "sentencepiece"):
         dist = next(packages.glob(name + "-*.dist-info"))
         shutil.copyfile(cv / "LICENSE", dist / "LICENSE.txt")
     lines = ["Speechless runtime dependencies", "",

@@ -16,7 +16,7 @@ class FaceTracker:
 
         model_path = Path(model_path)
         if not model_path.exists():
-            raise FileNotFoundError(f"{model_path} is missing; run `ghostwriter setup`")
+            raise FileNotFoundError("The bundled face tracker is missing.")
         self._mp = mp
         opts = vision.FaceLandmarkerOptions(
             base_options=BaseOptions(model_asset_path=str(model_path.resolve())),

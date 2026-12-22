@@ -93,7 +93,7 @@ final class PracticeReadingTests: XCTestCase {
         XCTAssertEqual(practice, ["reset"])
         XCTAssertTrue(ordinary.isEmpty)
         let obsolete = reader.beginPractice { _ in XCTFail("Old reader received a callback") }
-        let global = ["ready", "status", "llm", "error", "exited"]
+        let global = ["ready", "status", "error", "exited"]
         for name in global { reader.route(.init(event: name)) }
         XCTAssertEqual(ordinary, global)
         let newest = reader.beginPractice { practice.append($0.event) }

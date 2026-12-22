@@ -9,5 +9,5 @@ if [[ ! -f "$runtime/pyvenv.cfg" ]]; then
 fi
 "$runtime/bin/python3" -I -m pip install --only-binary=:all: --require-virtualenv -r script/requirements.txt
 "$runtime/bin/python3" -I -m pip check
-"$runtime/bin/python3" -I -c "import cv2, mediapipe, numpy, onnxruntime, sentencepiece, torch, safetensors, transformers"
-echo "Speechless runtime ready. Choose models in the app."
+"$runtime/bin/python3" -I -c "import cv2, mediapipe, numpy, onnxruntime, sentencepiece, torch, safetensors, einops"
+echo "Speechless runtime ready. Run script/convert_flare.py before packaging."

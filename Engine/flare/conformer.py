@@ -6,36 +6,28 @@
 # Vendored from FLARE (https://github.com/jxzhanggg/FLARE), MIT License,
 # Copyright (c) 2026 Jing-Xuan Zhang. See LICENSE.FLARE in this folder.
 
-""" PyTorch Qwen2 model."""
-import inspect
+"""Visual conformer layers from FLARE Large, using native PyTorch SiLU."""
 import math
 import warnings
-from typing import List, Optional, Tuple, Union
+from typing import Optional, Tuple
 
 import torch
 import torch.nn.functional as F
-import torch.utils.checkpoint
 from torch import nn
 
-from torch import nn, einsum
-from einops import rearrange
 from einops.layers.torch import Rearrange
 
-
-from transformers.activations import ACT2FN
-
 rms_norm_eps=1e-6
-hidden_act="silu"
 initializer_range=0.02
 rope_theta=1000000.0
 attention_dropout=0.0
 max_position_embeddings=2000
 
 # Copied from transformers.models.llama.modeling_llama.LlamaRMSNorm with Llama->Qwen2
-class Qwen2RMSNorm(nn.Module):
+class RMSNorm(nn.Module):
     def __init__(self, hidden_size, eps=1e-6):
         """
-        Qwen2RMSNorm is equivalent to T5LayerNorm
+        RMSNorm is equivalent to T5LayerNorm
         """
         super().__init__()
         self.weight = nn.Parameter(torch.ones(hidden_size))
@@ -50,7 +42,7 @@ class Qwen2RMSNorm(nn.Module):
 
 
 # Copied from transformers.models.mistral.modeling_mistral.MistralRotaryEmbedding with Mistral->Qwen2
-class Qwen2RotaryEmbedding(nn.Module):
+class RotaryEmbedding(nn.Module):
     def __init__(self, dim, max_position_embeddings=2048, base=10000, device=None):
         super().__init__()
 
@@ -125,7 +117,7 @@ def apply_rotary_pos_emb(q, k, cos, sin, position_ids, unsqueeze_dim=1):
 
 
 # Copied from transformers.models.mistral.modeling_mistral.MistralMLP with Mistral->Qwen2
-class Qwen2MLP(nn.Module):
+class MLP(nn.Module):
     def __init__(self, config):
         super().__init__()
         self.config = config
@@ -134,7 +126,7 @@ class Qwen2MLP(nn.Module):
         self.gate_proj = nn.Linear(self.hidden_size, self.intermediate_size, bias=False)
         self.up_proj = nn.Linear(self.hidden_size, self.intermediate_size, bias=False)
         self.down_proj = nn.Linear(self.intermediate_size, self.hidden_size, bias=False)
-        self.act_fn = ACT2FN[hidden_act]
+        self.act_fn = nn.SiLU()
 
         self.dropout1 =  nn.Dropout(0.1)
         self.dropout2 = nn.Dropout(0.1)
@@ -156,7 +148,7 @@ def repeat_kv(hidden_states: torch.Tensor, n_rep: int) -> torch.Tensor:
     return hidden_states.reshape(batch, num_key_value_heads * n_rep, slen, head_dim)
 
 
-class Qwen2Attention(nn.Module):
+class Attention(nn.Module):
     """
     Multi-headed attention from 'Attention Is All You Need' paper. Modified to use sliding window attention: Longformer
     and "Generating Long Sequences with Sparse Transformers".
@@ -193,7 +185,7 @@ class Qwen2Attention(nn.Module):
         self.v_proj = nn.Linear(self.hidden_size, self.num_key_value_heads * self.head_dim, bias=True)
         self.o_proj = nn.Linear(self.num_heads * self.head_dim, self.hidden_size, bias=False)
 
-        self.rotary_emb = Qwen2RotaryEmbedding(
+        self.rotary_emb = RotaryEmbedding(
             self.head_dim,
             max_position_embeddings=self.max_position_embeddings,
             base=self.rope_theta,
@@ -322,13 +314,13 @@ class ConformerConvModule(nn.Module):
         super().__init__()
 
         self.net = nn.Sequential(
-            Qwen2RMSNorm(dim,  eps=rms_norm_eps),
+            RMSNorm(dim,  eps=rms_norm_eps),
             nn.Linear(dim, output_dim * 2),
             Rearrange('b n c -> b c n'),
             GLU(dim=1),
             DepthWiseConv1d(output_dim, output_dim, kernel_size = lorder+rorder+1, padding = (lorder,rorder)),
             Rearrange('b c n -> b n c'),
-            Qwen2RMSNorm(output_dim,  eps=rms_norm_eps),
+            RMSNorm(output_dim,  eps=rms_norm_eps),
             Swish(),
             nn.Linear(output_dim, output_dim),
             nn.Dropout(dropout)
@@ -337,7 +329,7 @@ class ConformerConvModule(nn.Module):
     def forward(self, x):
         return self.net(x)
 
-class Qwen2DecoderLayer(nn.Module):
+class ConformerLayer(nn.Module):
     def __init__(self, config, layer_idx: int):
         super().__init__()
         self.hidden_size = config.encoder_embed_dim
@@ -348,18 +340,17 @@ class Qwen2DecoderLayer(nn.Module):
         #         "unexpected results may be encountered."
         #     )
         
-        self.self_attn = Qwen2Attention(config, layer_idx)
-        # QWEN2_ATTENTION_CLASSES[config._attn_implementation](config, layer_idx)
-        self.mlp1 = Qwen2MLP(config)
-        self.mlp2 = Qwen2MLP(config)
+        self.self_attn = Attention(config, layer_idx)
+        self.mlp1 = MLP(config)
+        self.mlp2 = MLP(config)
 
 
         self.conv = ConformerConvModule(dim = self.hidden_size, output_dim= self.hidden_size, lorder = 7, rorder = 7, dropout = 0.1)
 
-        self.input_layernorm1 = Qwen2RMSNorm(config.encoder_embed_dim, eps=rms_norm_eps)
-        self.input_layernorm2 = Qwen2RMSNorm(config.encoder_embed_dim, eps=rms_norm_eps)
-        self.input_layernorm3 = Qwen2RMSNorm(config.encoder_embed_dim, eps=rms_norm_eps)
-        self.post_layernorm = Qwen2RMSNorm(config.encoder_embed_dim, eps=rms_norm_eps)
+        self.input_layernorm1 = RMSNorm(config.encoder_embed_dim, eps=rms_norm_eps)
+        self.input_layernorm2 = RMSNorm(config.encoder_embed_dim, eps=rms_norm_eps)
+        self.input_layernorm3 = RMSNorm(config.encoder_embed_dim, eps=rms_norm_eps)
+        self.post_layernorm = RMSNorm(config.encoder_embed_dim, eps=rms_norm_eps)
 
     def forward(
         self,
@@ -432,15 +423,15 @@ class Qwen2DecoderLayer(nn.Module):
 
 
 
-class Qwen2ConvEncoder(nn.Module):
+class ConvEncoder(nn.Module):
 
     def __init__(self, config):
         super().__init__()
 
         self.layers = nn.ModuleList(
-            [Qwen2DecoderLayer(config, layer_idx) for layer_idx in range(config.encoder_layers)]
+            [ConformerLayer(config, layer_idx) for layer_idx in range(config.encoder_layers)]
         )
-        # self.norm = Qwen2RMSNorm(config.encoder_embed_dim, eps=rms_norm_eps)
+        # self.norm = RMSNorm(config.encoder_embed_dim, eps=rms_norm_eps)
         
         # Initialize weights.
         self.apply(self._init_weights)

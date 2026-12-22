@@ -2,37 +2,34 @@ import AppKit
 import AVFoundation
 import SwiftUI
 
-/// The same window is used by first launch, Settings and Playground. Only a
-/// first-time setup shows the introduction before choosing missing models.
+/// Permissions and Playground share the window while the local reader warms up.
 struct Onboarding: View {
-    @ObservedObject var setup: ModelSetup
     @ObservedObject var session: PracticeSession
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var choosing = false
-
-    private enum Step { case welcome, models, permissions, playground }
-
-    private var step: Step {
-        if setup.showing { return setup.offersWelcome && !choosing ? .welcome : .models }
-        return session.needsPermission ? .permissions : .playground
-    }
 
     var body: some View {
         ZStack {
             SetupBackdrop()
-            switch step {
-            case .welcome: WelcomeView { choosing = true }
-            case .models:
-                ModelPicker(setup: setup, back: setup.offersWelcome ? { choosing = false } : nil)
-            case .permissions: PermissionView(session: session)
-            case .playground: PracticeView(session: session)
+            if session.needsPermission {
+                PermissionView(session: session)
+                if !session.readerReady && !session.readerFailed {
+                    HStack(spacing: 7) {
+                        ProgressView().controlSize(.small)
+                        Text("Getting ready…").font(.system(size: 12))
+                    }
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(.top, 35).padding(.trailing, 25)
+                }
+            } else {
+                PracticeView(session: session)
             }
         }
         .frame(width: 660, height: 570)
         .foregroundStyle(.white)
         .preferredColorScheme(.dark)
         .tint(.white)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.20), value: step)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.20), value: session.needsPermission)
     }
 }
 
@@ -63,71 +60,6 @@ private struct Wordmark: View {
             Text("Speechless").font(.system(size: 16, weight: .semibold)).tracking(-0.3)
         }
         .frame(height: 26).padding(.top, 30)
-    }
-}
-
-struct WelcomeView: View {
-    let proceed: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pose = LipPose.rest
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Wordmark()
-            Spacer()
-            PracticeLips(pose: pose, active: false, warming: false)
-                .frame(width: 400, height: 160)
-            Text("Type without a sound.")
-                .font(.system(size: 41, weight: .semibold)).tracking(-1.4)
-                .accessibilityAddTraits(.isHeader)
-            Text("Speechless reads your lips with your Mac’s camera.")
-                .font(.system(size: 17)).foregroundStyle(Color(white: 0.79))
-                .padding(.top, 11)
-            HStack(spacing: 6) {
-                Text("Hold")
-                Text("Right Option ⌥")
-                    .font(.system(size: 14, weight: .medium))
-                    .padding(.horizontal, 9).padding(.vertical, 4)
-                    .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 6))
-                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(0.21)))
-                Text("to dictate. Release to paste.")
-            }
-            .font(.system(size: 15)).padding(.top, 18)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Hold Right Option to dictate. Release to paste.")
-            Spacer()
-            Button(action: proceed) {
-                HStack(spacing: 8) {
-                    Text("Choose models")
-                    Image(systemName: "arrow.right").font(.system(size: 12, weight: .semibold))
-                }
-            }.buttonStyle(SetupAction()).keyboardShortcut(.defaultAction)
-            Text("English   ·   Apple silicon   ·   macOS 14 or later")
-                .font(.system(size: 12)).foregroundStyle(Color(white: 0.66))
-                .padding(.top, 20).padding(.bottom, 28)
-        }
-        // A short illustration of the headline, independent of camera input.
-        .task(id: reduceMotion) {
-            pose = .rest
-            guard !reduceMotion else { return }
-            let stops: [(Int, LipPose)] = [
-                (450, .init(width: 0.77, opening: 0.55, roundness: 0.09)),
-                (175, .rest),
-                (115, .init(width: 0.39, opening: 0.24, roundness: 0.76)),
-                (125, .init(width: 0.80, opening: 0.17, roundness: 0.05)),
-                (140, .init(width: 0.67, opening: 0.71, roundness: 0.35)),
-                (120, .init(width: 0.45, opening: 0.27, roundness: 0.74)),
-                (120, .init(width: 0.65, opening: 0.24, roundness: 0.07)),
-                (115, .init(width: 0.71, opening: 0.08, roundness: 0.06)),
-                (170, .init(width: 0.68, opening: 0.70, roundness: 0.25)),
-                (180, .init(width: 0.45, opening: 0.31, roundness: 0.70)),
-                (160, .rest)
-            ]
-            for (ms, next) in stops {
-                do { try await Task.sleep(for: .milliseconds(ms)) } catch { return }
-                pose = next
-            }
-        }
     }
 }
 

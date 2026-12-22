@@ -14,7 +14,6 @@ struct ReaderEvent: Decodable {
 
 final class Reader {
     var receive: ((ReaderEvent) -> Void)?
-    var useFlare = true
     var usePunctuation = true {
         didSet {
             guard usePunctuation != oldValue else { return }
@@ -67,6 +66,7 @@ final class Reader {
         let ticket = generation
         let base = URL.applicationSupportDirectory.appending(path: "Speechless", directoryHint: .isDirectory)
         guard let resources = Bundle.main.resourceURL else { throw CocoaError(.fileNoSuchFile) }
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         let embedded = resources.appending(path:"Runtime/bin/python3")
         let engine = resources.appending(path:"Engine/live.py")
         let hasRuntime = FileManager.default.isExecutableFile(atPath: embedded.path)
@@ -92,13 +92,10 @@ final class Reader {
             proc.arguments = ["-B","-u",engine.path]
             env["PYTHONPATH"] = useLocal ? "" : base.path+"/flib:"+base.path+"/lib"
         }
-        env["SPEECHLESS_FLARE"] = useFlare ? "1" : "0"
         env["SPEECHLESS_PUNCTUATION"] = usePunctuation ? "1" : "0"
-        env["HF_HOME"] = base.appendingPathComponent("hfc").path
-        env["HF_HUB_OFFLINE"] = "1"
+        env["SPEECHLESS_ASSETS"] = resources.appending(path: "FLARE", directoryHint: .isDirectory).path
         env["MPLCONFIGDIR"] = base.appendingPathComponent("mpl").path
         env["PYTORCH_ENABLE_MPS_FALLBACK"] = "1"
-        env["TOKENIZERS_PARALLELISM"] = "false"
         env["OMP_NUM_THREADS"] = "5"
         proc.environment = env
         proc.standardInput = source
@@ -150,7 +147,7 @@ final class Reader {
             stop()
             receive?(event)
             return
-        case "ready", "status", "error", "llm":
+        case "ready", "status", "error":
             receive?(event)
             return
         case "reset":
@@ -217,8 +214,12 @@ final class Reader {
         }
     }
     func command(_ opcode: UInt32) {
-        // Only the model preference is global across the two camera paths.
-        guard practice == nil || opcode == 2 || opcode == 3 || opcode == 7 || opcode == 8 else { return }
+        // Only punctuation changes are global across the two camera paths.
+        switch opcode {
+        case 0, 1, 4, 5: guard practice == nil else { return }
+        case 7, 8: break
+        default: return
+        }
         if opcode == 1 { reset() }
         else { tx.async { self.write(opcode, Data()) } }
     }

@@ -6,13 +6,13 @@ Dictate on your Mac by moving your lips. Speechless reads the camera on device, 
 
 ## Get started
 
-On an Apple silicon Mac running macOS 14 or later, drag Speechless into Applications. Choose your models. Click **Open Accessibility Settings**, turn on **Speechless**, then return to the app and allow camera access. The required models take about 207 MB to download, or 1.22 GB with the recommended extras.
+On an Apple silicon Mac running macOS 14 or later, drag Speechless into Applications. Allow Accessibility and camera access when prompted. All files needed for dictation are included. Speechless shows **Getting ready…** while the reader starts. **Automatic punctuation** is on by default. Toggle it in the menu bar at any time between dictations.
 
 1. Place the cursor in a text field and hold **Right Option**.
 2. Wait for the red flash. Speak very quietly and naturally. Keep your face in view.
 3. Release to copy and paste. Press **Esc** to cancel.
 
-Double-tap Right Option for hands-free dictation. Tap it again to finish. The menu bar lets you change models, punctuation, sounds and haptics.
+Double-tap Right Option for hands-free dictation. Tap it again to finish. The menu bar lets you change punctuation, sounds and haptics.
 
 ## Practice and training
 
@@ -26,14 +26,17 @@ Speechless keeps no everyday dictation history. Your clipboard and the app you p
 
 Use Xcode command line tools with Swift 5.10 or later and native arm64 Python 3.12.
 
+Run the conversion once before building or packaging. It verifies the 4.85 GB [original FLARE checkpoint](https://huggingface.co/Anony94/FLARE-checkpoints/tree/4274a85d71186eda7ac425e13e0de27596b3265a), extracts the FP16 reader, fetches the tracker and punctuation files, and checks the results against `script/flare.sha256`. To reuse a downloaded checkpoint, pass `--source /path/to/checkpoint_last.pt`. The output defaults to `.build/flare-large-mit`. To reuse verified assets in another checkout, set `SPEECHLESS_FLARE_DIR` to that directory. The packaged app requires no separate downloads.
+
 ```sh
 ./script/setup_runtime.sh
-swift test
+"$HOME/Library/Application Support/Speechless/Runtime/bin/python3" -B script/convert_flare.py
+SPEECHLESS_TEST_FLARE_DIR="$PWD/.build/flare-large-mit" swift test
 "$HOME/Library/Application Support/Speechless/Runtime/bin/python3" -B -m unittest discover -s Tests/Engine
 ./script/build_and_run.sh
 ```
 
-The build uses an Apple Development identity by default. For an ad hoc local build, run `SPEECHLESS_SIGN_IDENTITY=- ./script/build_and_run.sh`. Select the models at first launch. The app stores models and the development runtime under `~/Library/Application Support/Speechless`.
+The build uses an Apple Development identity by default. For an ad hoc local build, run `SPEECHLESS_SIGN_IDENTITY=- ./script/build_and_run.sh`. The app reads the assets directly from its signed bundle.
 
 ## Package a release
 
@@ -53,4 +56,4 @@ The last step waits for Apple, staples the ticket and verifies the disk image an
 
 ## Licence
 
-Speechless is [MIT licensed](LICENSE). [Third-party credits and model terms](THIRD_PARTY.md) cover the bundled dependencies and separately downloaded models.
+Speechless is [MIT licensed](LICENSE). [Third-party credits and model terms](THIRD_PARTY.md) cover the bundled dependencies and models.

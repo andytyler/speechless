@@ -23,9 +23,6 @@ final class SpeechlessApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private var practice: PracticeWindow?
     private var practicePress = false
-    private let models = ModelSetup()
-    private var booted = false
-    private var closeAfterSetup = false
     private var waitingForReader: Bool?
     private var arming = false
     private var lastSeen = 0.0
@@ -36,7 +33,6 @@ final class SpeechlessApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var acknowledged = false
     private var accepting = false
     private var pasteWanted = false
-    private var refine = false
     private var demo = false
     private var cleanup: DispatchWorkItem?
 
@@ -67,7 +63,7 @@ final class SpeechlessApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         withExtendedLifetime(delegate) { app.run() }
     }
     func applicationDidFinishLaunching(_ note:Notification) {
-        prefs.register(defaults:["pasteOnRelease":true,"soundEffects":true,"trackpadHaptics":true,"waitForFinal":true])
+        prefs.register(defaults:["pasteOnRelease":true,"soundEffects":true,"trackpadHaptics":true])
         haptics.enabled=prefs.bool(forKey:"trackpadHaptics")
         status=NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
         let menu=NSMenu()
@@ -134,18 +130,13 @@ final class SpeechlessApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             center.publisher(for:notification).receive(on:DispatchQueue.main).sink { [weak self] _ in self?.cancel() }.store(in:&watches)
         }
         if let id=prefs.string(forKey:"device") {studio.camera.select(id)}
-        models.onApply = { [weak self] in self?.applyModels() }
-        models.onBack = { [weak self] in self?.dismissModels() }
         let firstRun = !prefs.bool(forKey:"practiceIntroduced")
-        if models.needsSetup && !replayMode {
-            showModels(returnToPlayground: true)
-            return
-        }
-        configureReader()
+        studio.reader.usePunctuation = prefs.automaticPunctuation
+        studio.boot()
         if !replayMode && testDir == nil && (firstRun || !permissionsReady || CommandLine.arguments.contains("--practice")) {
             openPractice()
         } else {
-            hud.display("Speechless","Warming up…",tone:.busy)
+            hud.display("Speechless","Getting ready…",tone:.busy)
         }
     }
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -153,7 +144,6 @@ final class SpeechlessApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ note:Notification) {
-        models.dismiss()
         practice?.session.dispose()
         cancel()
         shortcut.stop()
@@ -161,7 +151,6 @@ final class SpeechlessApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {
         if let practice { practice.show() }
-        else if !booted { showModels(returnToPlayground:true) }
         else if !started && !waiting && (!prefs.bool(forKey:"practiceIntroduced") || !permissionsReady) { openPractice() }
         else if !started && !waiting { hint() }
         return false
@@ -228,7 +217,6 @@ final class SpeechlessApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private func arm(at time:Double) {
         haptics.reset()
-        guard !models.showing, booted else { return }
         if let practice, practice.window.isKeyWindow {
             practicePress=true
             guard !started, !waiting, waitingForReader == nil else { return }
@@ -262,10 +250,6 @@ final class SpeechlessApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
     private func press(handsFree:Bool) {
-        guard !models.showing, booted else {
-            if !models.showing { showModels(returnToPlayground:true) }
-            return
-        }
         arming=false
         if needsAX || needsCamera {
             studio.discardPreparation()
@@ -331,9 +315,8 @@ final class SpeechlessApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if seenFace && soundEnabled { sounds.close() }
         cleanup?.cancel()
         pasteWanted=prefs.bool(forKey:"pasteOnRelease")
-        refine=prefs.bool(forKey:"waitForFinal") || studio.llm=="ready"
         lastBoard=NSPasteboard.general.changeCount
-        studio.stop(refine ? 5:4)
+        studio.stop(5)
         updateIcon()
         if pasteWanted { paste.captureTarget() }
         hud.track()
@@ -356,7 +339,7 @@ final class SpeechlessApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             else {self.cancel();self.hud.display("Reader timed out",tone:.warning,seconds:3)}
         }
         cleanup=task
-        DispatchQueue.main.asyncAfter(deadline:.now()+(refine ? 15:3),execute:task)
+        DispatchQueue.main.asyncAfter(deadline:.now()+15,execute:task)
     }
     @discardableResult
     private func cancelByUser() -> Bool {
@@ -395,7 +378,7 @@ final class SpeechlessApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !demo || !started {return}
         hud.retract()
         if replayMode {replayEnd=ProcessInfo.processInfo.systemUptime}
-        cleanup?.cancel(); started=false; waiting=true; refine=true
+        cleanup?.cancel(); started=false; waiting=true
         pasteWanted=false
         updateIcon()
         hud.track()
@@ -406,7 +389,6 @@ final class SpeechlessApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch event.event {
         case "ready":
             practice?.session.updateReader(ready:true,failed:false)
-            if models.useFlare && prefs.bool(forKey:"deepModel") {studio.reader.command(2)}
             if let locked=waitingForReader {
                 press(handsFree:locked)
             } else if replayMode { hint() } else { refreshSetup(force:true) }
@@ -424,8 +406,6 @@ final class SpeechlessApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     DispatchQueue.main.asyncAfter(deadline:.now()+1) { self.openVideo(url) }
                 }
             }
-        case "llm":
-            if event.text == "failed" {prefs.set(false,forKey:"deepModel")}
         case "reset": accepting=started || waiting
         case "face":
             guard started,accepting else{return}
@@ -463,7 +443,7 @@ final class SpeechlessApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "boundary":
             guard waiting,accepting else{return}
             acknowledged=true
-            if !refine || studio.phrases.allSatisfy({$0.done}) {complete()}
+            if studio.phrases.allSatisfy({$0.done}) {complete()}
         case "pending","partial","final":
             guard accepting, started || waiting else { return }
             if waiting && acknowledged && studio.phrases.allSatisfy({$0.done}) { complete();return }
@@ -512,7 +492,7 @@ final class SpeechlessApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         if demo {
-            hud.display(text,"Video · "+(studio.phrases.last?.model ?? "Preview"),tone:.done,seconds:4)
+            hud.display(text,"Video",tone:.done,seconds:4)
             if let d=testDir, CommandLine.arguments.contains("--replay") {
                 let timing=ProcessInfo.processInfo.systemUptime-replayEnd
                 let report="Final after \(timing) s. Decoder: \(studio.phrases.map(\.model))"
@@ -565,12 +545,10 @@ extension SpeechlessApp {
                 item(menu,"Finish transcription",#selector(finishHandsFree))
             }
             item(menu,"Cancel · Esc",#selector(abortCapture))
-        } else if !booted {
-            item(menu,"Set up models…",#selector(openModels))
         } else if studio.failed {
             item(menu,"Restart reader",#selector(restartReader))
         } else if !studio.ready {
-            item(menu,"Warming up…")
+            item(menu,"Getting ready…")
         } else if needsAX {
             item(menu,"Open Accessibility Settings…",#selector(permission))
         } else if pendingRight {
@@ -579,10 +557,10 @@ extension SpeechlessApp {
         } else {
             item(menu,needsCamera ? "Right Option connected" : "Hold Right Option to dictate",#selector(showHint))
         }
-        if booted && !models.showing && !started && !waiting && !pendingRight && !needsCamera && !needsAX {
+        if !started && !waiting && !pendingRight && !needsCamera && !needsAX {
             item(menu,"Double-tap for hands-free",#selector(showHint))
         }
-        if booted && !models.showing && !started && !waiting && !arming && waitingForReader == nil {
+        if !started && !waiting && !arming && waitingForReader == nil {
             item(menu,"Playground & Practice…",#selector(openPractice))
         }
         if let e=shortcut.error { item(menu,e) }
@@ -595,12 +573,10 @@ extension SpeechlessApp {
         item(menu,"Sound effects",#selector(toggleSound),checked:soundEnabled)
         item(menu,"Trackpad haptics",#selector(toggleHaptics),checked:haptics.enabled)
             .toolTip="One tap when ready, one when you finish, two on cancel. Rest a finger on a Force Touch trackpad."
-        item(menu,"Automatic punctuation",canChangeModels ? #selector(togglePunctuation) : nil,checked:models.usePunctuation)
+        item(menu,"Automatic punctuation",canChangePunctuation ? #selector(togglePunctuation) : nil,checked:prefs.automaticPunctuation)
             .toolTip="Add capitals and punctuation to live captions and finished dictation on this Mac."
         item(menu,"Paste when finished",#selector(togglePaste),checked:prefs.bool(forKey:"pasteOnRelease"))
-        item(menu,"Wait for refined text",#selector(toggleWait),checked:prefs.bool(forKey:"waitForFinal")).toolTip="Wait for the slower model to finish before copying and pasting."
         let settings=submenu(menu,"Settings")
-        item(settings,"Models…",canChangeModels || models.showing ? #selector(openModels) : nil)
         if Bundle.main.url(forResource:"Acknowledgements",withExtension:"txt") != nil {
             item(settings,"Acknowledgements",#selector(openAcknowledgements))
         }
@@ -615,12 +591,9 @@ extension SpeechlessApp {
         for device in studio.camera.devices {
             item(cameras,device.localizedName,#selector(selectCamera(_:)),checked:device.uniqueID==studio.camera.selectedID,value:device.uniqueID)
         }
-        if models.useFlare && FileManager.default.fileExists(atPath:ModelFiles().root.appendingPathComponent("Qwen/config.json").path) {
-            item(settings,studio.llm=="loading" ? "Loading FLARE-LLM…" : "Use FLARE-LLM",#selector(setModel),checked:["ready","loading"].contains(studio.llm)).toolTip="Refines finished phrases with the larger model. Uses approximately 16 GB."
-        }
-        if booted { item(settings,"Restart reader",#selector(restartReader)) }
+        item(settings,"Restart reader",#selector(restartReader))
         menu.addItem(.separator())
-        if !models.showing && !started && !waiting && studio.ready && practice?.session.busy != true {item(menu,"Read video…",#selector(readVideo))}
+        if !started && !waiting && studio.ready && practice?.session.busy != true {item(menu,"Read video…",#selector(readVideo))}
         menu.addItem(.separator())
         item(menu,"Quit Speechless",#selector(quit)).keyEquivalent="q"
     }
@@ -682,11 +655,6 @@ extension SpeechlessApp {
         if !next {pasteWanted=false;paste.cancel()}
         if next && !paste.trusted {permission()}
     }
-    @objc private func toggleWait(){
-        let next = !prefs.bool(forKey:"waitForFinal")
-        if !next && prefs.bool(forKey:"deepModel") {setModel()}
-        prefs.set(next,forKey:"waitForFinal")
-    }
     @objc private func toggleSound(){prefs.set(!soundEnabled,forKey:"soundEffects")}
     @objc private func toggleHaptics(){
         haptics.enabled.toggle()
@@ -697,12 +665,6 @@ extension SpeechlessApp {
     @objc private func revealApp(){NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])}
     @objc private func selectCamera(_ sender:NSMenuItem) {
         if let id=sender.representedObject as? String { cancel();studio.camera.select(id);prefs.set(id,forKey:"device") }
-    }
-    @objc private func setModel(){
-        let next = !["ready","loading"].contains(studio.llm)
-        prefs.set(next,forKey:"deepModel")
-        studio.reader.command(next ? 2:3)
-        if next {prefs.set(true,forKey:"waitForFinal");hud.display("Loading FLARE-LLM…",tone:.busy,seconds:2)}
     }
     @objc private func readVideo(){
         let panel=NSOpenPanel()
@@ -718,59 +680,20 @@ extension SpeechlessApp {
 }
 
 extension SpeechlessApp {
-    private var canChangeModels: Bool {
-        !started && !waiting && !arming && waitingForReader == nil && !models.showing &&
+    private var canChangePunctuation: Bool {
+        !started && !waiting && !arming && waitingForReader == nil &&
             practice?.session.busy != true && practice?.session.sending != true
     }
 
-    private func configureReader() {
-        let changed = studio.reader.useFlare != models.useFlare
-        studio.reader.useFlare = models.useFlare
-        studio.reader.usePunctuation = models.usePunctuation
-        if !booted {
-            booted = true
-            studio.boot()
-        } else if changed || studio.failed {
-            studio.restart()
-        }
-        practice?.session.updateReader(ready:studio.ready,failed:studio.failed)
-    }
-
     @objc private func togglePunctuation() {
-        guard canChangeModels else { return }
-        let enabled = !models.usePunctuation
-        if !models.setPunctuation(enabled) {
-            showModels(enablePunctuation: true)
-        } else if booted {
-            studio.reader.usePunctuation = enabled
-        }
-    }
-
-    @objc private func openModels() { showModels(returnToPlayground: !booted) }
-
-    private func showModels(returnToPlayground: Bool = false, enablePunctuation: Bool = false) {
-        if models.showing { practice?.show(); return }
-        guard canChangeModels else { return }
-        closeAfterSetup = !returnToPlayground && practice == nil
-        models.show(enablePunctuation: enablePunctuation)
-        openPractice()
-    }
-
-    private func applyModels() {
-        configureReader()
-        if closeAfterSetup { practice?.window.performClose(nil) }
-    }
-
-    private func dismissModels() {
-        models.dismiss()
-        if !booted && models.ready { configureReader() }
-        if closeAfterSetup || !booted { practice?.window.performClose(nil) }
+        guard canChangePunctuation else { return }
+        prefs.automaticPunctuation.toggle()
+        studio.reader.usePunctuation = prefs.automaticPunctuation
     }
 
     @objc private func openPractice() {
         guard !started,!waiting,!arming,waitingForReader == nil else {return}
         if let practice { practice.show(); return }
-        if !booted && !models.showing { showModels(returnToPlayground:true); return }
         paste.cancel()
         shortcut.clearSession()
         hud.hide()
@@ -781,7 +704,7 @@ extension SpeechlessApp {
         session.needsInputMonitoring={ [weak self] in self?.setupAccess.step == .inputMonitoring }
         session.needsShortcutRetry={ [weak self] in self?.setupAccess.step == .reconnect }
         session.permissions(available:permissionsReady, hint:permissionsReady ? "" : setupAccess.instruction)
-        let controller=PracticeWindow(session:session,setup:models)
+        let controller=PracticeWindow(session:session)
         practice=controller
         session.onRestart={ [weak self] in self?.restartReader() }
         session.onFinish={ [weak self] in self?.haptics.finish() }
@@ -811,15 +734,11 @@ extension SpeechlessApp {
                 self.practicePress=false
                 self.shortcut.clearSession()
             }
-            if self.booted && !self.models.showing && !self.closeAfterSetup &&
-                self.practice?.session.needsPermission == false && self.permissionsReady {
+            if self.practice?.session.needsPermission == false && self.permissionsReady {
                 self.prefs.set(true,forKey:"practiceIntroduced")
             }
-            self.closeAfterSetup = false
-            if self.models.showing { self.models.dismiss() }
             self.practice=nil
-            if !self.booted && self.models.ready { self.configureReader() }
-            if self.booted && !self.started && !self.waiting {self.refreshSetup(force:true)}
+            if !self.started && !self.waiting {self.refreshSetup(force:true)}
         }
         controller.show()
     }

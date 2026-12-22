@@ -52,7 +52,7 @@ func render(_ scale:Int, _ preview:Bool) throws {
     line.lineJoinStyle = .round
     NSColor(white:0.17,alpha:1).setStroke()
     line.stroke()
-    text("Open the app to choose your models.",top:348,size:15,weight:.medium,ink:0.34,kern:-0.12)
+    text("Open Speechless and allow access when prompted.",top:348,size:15,weight:.medium,ink:0.34,kern:-0.12)
     if preview {
         for (x,icon,name) in [(CGFloat(184),appIcon,"Speechless"),(CGFloat(496),folderIcon,"Applications")] {
             icon.draw(in:NSRect(x:x-60,y:141,width:120,height:120))

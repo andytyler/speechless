@@ -8,7 +8,7 @@ final class PracticeWindow: NSObject, NSWindowDelegate {
     var onDismiss: (() -> Void)?
     var onInterruption: (() -> Void)?
 
-    init(session:PracticeSession, setup: ModelSetup) {
+    init(session:PracticeSession) {
         self.session=session
         window=NSWindow(contentRect:NSRect(x:0,y:0,width:660,height:570),
                         styleMask:[.titled,.closable,.fullSizeContentView],backing:.buffered,defer:false)
@@ -22,7 +22,7 @@ final class PracticeWindow: NSObject, NSWindowDelegate {
         window.appearance=NSAppearance(named:.darkAqua)
         window.backgroundColor=NSColor(white:0.06,alpha:1)
         window.delegate=self
-        window.contentView=NSHostingView(rootView:Onboarding(setup:setup, session:session).ignoresSafeArea())
+        window.contentView=NSHostingView(rootView:Onboarding(session:session).ignoresSafeArea())
         window.center()
         session.onClose={ [weak self] in self?.window.performClose(nil) }
     }

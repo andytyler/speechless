@@ -7,20 +7,21 @@
 | Face tracking, anchors, crops and the PyTorch FLARE port including the decoder dictionary | [Ghostwriter contributors, revision 9762f3b](https://github.com/at-src/ghostwriter-kw/tree/9762f3bbbc4115a8cab107250399f33b22aa16bf) | [MIT](Engine/LICENSE.Ghostwriter) |
 | FLARE encoder components in the port | [Jing-Xuan Zhang and contributors](https://github.com/jxzhanggg/FLARE) | [MIT](Engine/flare/LICENSE.FLARE) |
 | ConvNeXt portions in the FLARE encoder | [Meta Platforms, Inc. and affiliates](https://github.com/facebookresearch/ConvNeXt) | [MIT](Engine/flare/LICENSE.ConvNeXt) |
-| Transformers portions adapted in the FLARE Qwen conformer | [Hugging Face Transformers](https://github.com/huggingface/transformers/tree/v4.42.4) including Qwen, Llama and Mistral | [Apache 2.0](Engine/flare/LICENSE.Transformers) and credits in the file header |
+| Transformers portions adapted in the FLARE visual encoder | [Hugging Face Transformers](https://github.com/huggingface/transformers/tree/v4.42.4) including Qwen, Llama and Mistral | [Apache 2.0](Engine/flare/LICENSE.Transformers) and credits in the file header |
 
-The port is in `Engine/flare/`. Related helpers are `Engine/flanchors.py`, `Engine/flcrops.py` and `Engine/flface.py`. The Qwen conformer header includes upstream attribution. Retain the applicable notices in source and binary distributions.
+The port is in `Engine/flare/`. Related helpers are `Engine/flanchors.py`, `Engine/flcrops.py` and `Engine/flface.py`. The conformer header includes upstream attribution. Retain the applicable notices in source and binary distributions.
 
-## Obtained separately
+## Bundled reader
 
-The direct download includes a signed Python environment. See Runtime/Notices and the individual package licences. Speechless downloads the selected model files separately.
+Speechless converts the [FLARE Large fine-tuned checkpoint](https://huggingface.co/Anony94/FLARE-checkpoints/tree/4274a85d71186eda7ac425e13e0de27596b3265a) from the revision marked MIT by its publisher. See [Zhang et al.](https://arxiv.org/abs/2610.19559) and the [MIT notice](Engine/flare/LICENSE.FLARE). The packaged FLARE directory contains the notice and a manifest with the original URL and SHA-256. The build script extracts the encoder and small decoder directly, converts them to FP16 and verifies them against [the pinned digests](script/flare.sha256).
+
+## Other bundled components
+
+The direct download includes a signed Python environment. See Runtime/Notices and the individual package licences. In the bundled MediaPipe drawing utility, Speechless defers the plotting import until a plot is requested to avoid generating a font cache at startup.
 
 | Component | Source and terms |
 | --- | --- |
-| Auto-AVSR English CTC | [The publisher of this ONNX conversion](https://huggingface.co/eschmechel/auto-avsr-lrs3-vsr-int8-onnx) identifies research and non-commercial restrictions. See [Auto-AVSR](https://github.com/mpc001/auto_avsr) for the original project. |
-| Face Landmarker | [Google MediaPipe](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker). Review the model card and terms for the task bundle. |
-| Optional FLARE Large | [Ghostwriter conversion](https://huggingface.co/krane5555/ghostwriter-flare/tree/373e73efcc3fc801af34ffcc9f6a1b2f72f83af0) of the [original FLARE checkpoints](https://huggingface.co/Anony94/FLARE-checkpoints), [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). See [Zhang et al.](https://arxiv.org/abs/2610.19559) for the research. |
-| Optional punctuation and capitalisation | [1-800-BAD-CODE English punctuation and truecasing](https://huggingface.co/1-800-BAD-CODE/punctuation_fullstop_truecase_english), Apache 2.0. |
-| Experimental decoder, if separately installed | [FLARE-LLM](https://huggingface.co/Anony94/FLARE-checkpoints) and [Qwen2.5-7B](https://huggingface.co/Qwen/Qwen2.5-7B) have separate terms. |
+| Face tracking | [Google MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker), [face mesh model card](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MediaPipe%20Face%20Mesh%20V2.pdf) and [task bundle](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) |
+| English punctuation and capitalisation | [1-800-BAD-CODE English punctuation and truecasing](https://huggingface.co/1-800-BAD-CODE/punctuation_fullstop_truecase_english/tree/b26fd1c40e88678859048898218ea4edcc24c84a), Apache 2.0 |
 
-Model terms apply even when files are downloaded directly. Check that your use is covered before downloading. Permission for a commercial use of the code does not by itself authorise commercial use of any model.
+The [Apache 2.0 text](Engine/flare/LICENSE.Transformers) is included with the app. The task bundle, tokenizer and punctuation weights are supplied unchanged. Their versioned sources and SHA-256 digests are in the conversion script and digest list.
