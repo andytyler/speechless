@@ -166,11 +166,12 @@ final class SpeechlessApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             shortcut.locked ? "Speechless · Tap Right Option to finish" : "Speechless · Hold or double-tap Right Option"
     }
     private var needsCamera:Bool { AVCaptureDevice.authorizationStatus(for:.video) != .authorized }
-    private var needsAX:Bool { !paste.trusted && (pendingRight || prefs.bool(forKey:"pasteOnRelease")) }
+    private var needsAX:Bool { !paste.trusted }
     private var setupAccess: SetupAccess {
-        let reconnect = pendingRight && !needsAX
+        let accessibility = needsAX
+        let reconnect = pendingRight && !accessibility
         let input = reconnect && !CGPreflightListenEventAccess()
-        return SetupAccess(needsAccessibility: needsAX, camera: AVCaptureDevice.authorizationStatus(for:.video),
+        return SetupAccess(needsAccessibility: accessibility, camera: AVCaptureDevice.authorizationStatus(for:.video),
                            needsInputMonitoring: input, needsShortcutRetry: reconnect && !input)
     }
     private var permissionsReady: Bool { setupAccess.step == .ready }
@@ -178,16 +179,16 @@ final class SpeechlessApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // System Settings usually owns focus when access changes. Observe without
     // prompting or opening the camera, and leave in-flight gestures alone.
     private func refreshPracticeAccess() {
-        guard let session = practice?.session, !replayMode, !started, !waiting, !arming,
-              waitingForReader == nil, !practicePress, !session.busy, !session.sending,
-              session.page == .playground || session.page == .prompt else { return }
+        practice?.session.refreshAccess()
+    }
+
+    private func inspectPracticeAccess() -> SetupAccess? {
+        guard !replayMode, !started, !waiting, !arming,
+              waitingForReader == nil, !practicePress else { return nil }
         shortcut.start()
         let access = setupAccess
-        let ready = access.step == .ready
-        let wasReady = !session.needsPermission
-        guard wasReady != ready else { return }
-        session.permissions(available: ready, hint: ready ? "" : access.instruction)
-        updateIcon()
+        if practice?.session.setupAccess != access { updateIcon() }
+        return access
     }
 
     private func refreshSetup(force:Bool=false) {
@@ -255,7 +256,7 @@ final class SpeechlessApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             studio.discardPreparation()
             hud.hide()
             hint()
-            if needsCamera && AVCaptureDevice.authorizationStatus(for:.video) == .notDetermined {allowCamera()}
+            if !needsAX && needsCamera && AVCaptureDevice.authorizationStatus(for:.video) == .notDetermined {allowCamera()}
             return
         }
         if started { if !holding { cancel() };return }
@@ -700,10 +701,8 @@ extension SpeechlessApp {
         let session=PracticeSession(deviceID:prefs.string(forKey:"device"),reader:studio.reader)
         session.updateReader(ready:studio.ready,failed:studio.failed)
         session.onPermissions={ [weak self] in self?.checkPracticePermissions() }
-        session.needsAccessibility={ [weak self] in self?.needsAX ?? true }
-        session.needsInputMonitoring={ [weak self] in self?.setupAccess.step == .inputMonitoring }
-        session.needsShortcutRetry={ [weak self] in self?.setupAccess.step == .reconnect }
-        session.permissions(available:permissionsReady, hint:permissionsReady ? "" : setupAccess.instruction)
+        session.inspectAccess={ [weak self] in self?.inspectPracticeAccess() }
+        session.refreshAccess()
         let controller=PracticeWindow(session:session)
         practice=controller
         session.onRestart={ [weak self] in self?.restartReader() }
@@ -744,10 +743,13 @@ extension SpeechlessApp {
     }
 
     private func checkPracticePermissions() {
-        guard let session=practice?.session, !session.busy else {return}
-        switch setupAccess.step {
+        guard let session=practice?.session else { return }
+        let displayed = session.setupAccess
+        // A stale button must never prompt for a different permission.
+        guard let access = session.refreshAccess(), access == displayed else { return }
+        switch access.step {
         case .accessibility, .inputMonitoring: permission()
-        case .reconnect, .ready: refreshPracticeAccess()
+        case .reconnect, .ready: break
         case .camera: allowCamera()
         }
     }

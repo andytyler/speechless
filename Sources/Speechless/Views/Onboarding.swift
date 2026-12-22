@@ -11,7 +11,9 @@ struct Onboarding: View {
         ZStack {
             SetupBackdrop()
             if session.needsPermission {
-                PermissionView(session: session)
+                SetupAccessView(access: session.setupAccess, showRecovery: session.showAccessRecovery,
+                                recheck: { session.refreshAccess(recheck: true) },
+                                enable: { session.onPermissions?() })
                 if !session.readerReady && !session.readerFailed {
                     HStack(spacing: 7) {
                         ProgressView().controlSize(.small)
@@ -122,24 +124,10 @@ extension SetupAccess.Step {
     }
 }
 
-private struct PermissionView: View {
-    @ObservedObject var session: PracticeSession
-
-    var body: some View {
-        // Check the running process while System Settings is frontmost too.
-        // Reading permission state never requests access or starts the camera.
-        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-            let access = SetupAccess(needsAccessibility: session.needsAccessibility(),
-                                     camera: AVCaptureDevice.authorizationStatus(for: .video),
-                                     needsInputMonitoring: session.needsInputMonitoring(),
-                                     needsShortcutRetry: session.needsShortcutRetry())
-            SetupAccessView(access: access) { session.onPermissions?() }
-        }
-    }
-}
-
 struct SetupAccessView: View {
     let access: SetupAccess
+    let showRecovery: Bool
+    let recheck: () -> Void
     let enable: () -> Void
     private let app = Bundle.main.bundleURL
     private var name: String { app.pathExtension == "app" ? app.lastPathComponent : "Speechless.app" }
@@ -170,9 +158,15 @@ struct SetupAccessView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 9) {
                         Image(systemName: "gearshape.fill").font(.system(size: 15))
-                        Text("Privacy & Security")
-                        Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
-                        Text(pane).foregroundStyle(.white)
+                        if #available(macOS 27.0, *), access.step == .accessibility {
+                            Text(pane)
+                            Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+                            Text("Device Control and Data Access").foregroundStyle(.white)
+                        } else {
+                            Text("Privacy & Security")
+                            Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+                            Text(pane).foregroundStyle(.white)
+                        }
                     }
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Color(white: 0.75)).frame(height: 46)
@@ -199,16 +193,24 @@ struct SetupAccessView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Open \(pane) Settings. Turn on the switch next to \(name).")
-            .padding(.top, 32)
-            Button(action: enable) {
-                HStack(spacing: 8) {
-                    Text(access.action)
-                    Image(systemName: "arrow.up.right").font(.system(size: 12, weight: .semibold))
-                }
-            }.buttonStyle(SetupAction()).keyboardShortcut(.defaultAction).padding(.top, 28)
+            .padding(.top, 24)
+            HStack(spacing: 20) {
+                Button(access.action, action: enable)
+                    .buttonStyle(.plain).font(.system(size: 14, weight: .medium))
+                    .padding(.horizontal, 8)
+                Button("Next", action: recheck)
+                    .buttonStyle(SetupAction()).keyboardShortcut(.defaultAction)
+            }.padding(.top, 26)
             Spacer()
-            Text("If Speechless isn’t listed, click **+** in Settings to add it.")
-                .font(.system(size: 13)).foregroundStyle(Color(white: 0.72))
+            Group {
+                if showRecovery {
+                    Text("Access is still off. If the switch is already on, remove Speechless with **−**, then add this copy with **+** and turn it on.")
+                } else {
+                    Text("If Speechless isn’t listed, click **+** in Settings to add it.")
+                }
+            }
+            .multilineTextAlignment(.center).frame(width: 520)
+            .font(.system(size: 13)).foregroundStyle(Color(white: 0.76))
             Button {
                 NSWorkspace.shared.activateFileViewerSelecting([app])
             } label: {

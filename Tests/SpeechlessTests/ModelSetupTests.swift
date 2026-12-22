@@ -62,4 +62,73 @@ final class ModelSetupTests: XCTestCase {
             XCTAssertEqual(last.step, camera == .authorized ? .ready : .camera)
         }
     }
+
+    @MainActor
+    func testPracticePublishesIntermediatePermissionsAndCameraDenial() {
+        let session = PracticeSession(reader: Reader(), prefs: prefs)
+        defer { session.dispose() }
+        var current = SetupAccess(needsAccessibility: true, camera: .notDetermined)
+        session.inspectAccess = { current }
+        session.refreshAccess()
+        XCTAssertTrue(session.needsPermission)
+        XCTAssertEqual(session.setupAccess.step, .accessibility)
+        current = SetupAccess(needsAccessibility: false, camera: .notDetermined, needsInputMonitoring: true)
+        session.refreshAccess()
+        XCTAssertEqual(session.setupAccess.step, .inputMonitoring)
+        current = SetupAccess(needsAccessibility: false, camera: .notDetermined, needsShortcutRetry: true)
+        session.refreshAccess()
+        XCTAssertEqual(session.setupAccess.step, .reconnect)
+        current = SetupAccess(needsAccessibility: false, camera: .notDetermined)
+        session.refreshAccess()
+        XCTAssertEqual(session.setupAccess.action, "Allow camera access")
+        current = SetupAccess(needsAccessibility: false, camera: .denied)
+        session.refreshAccess()
+        XCTAssertTrue(session.needsPermission)
+        XCTAssertEqual(session.setupAccess.action, "Open camera settings")
+        current = SetupAccess(needsAccessibility: false, camera: .authorized)
+        session.refreshAccess()
+        XCTAssertFalse(session.needsPermission)
+        XCTAssertFalse(session.active)
+        current = SetupAccess(needsAccessibility: true, camera: .authorized)
+        session.refreshAccess()
+        XCTAssertTrue(session.needsPermission)
+        XCTAssertEqual(session.setupAccess.step, .accessibility)
+    }
+
+    @MainActor
+    func testNextRequiresAccessibilityEvenWithCameraAccess() {
+        let session = PracticeSession(reader: Reader(), prefs: prefs)
+        defer { session.dispose() }
+        var inspections = 0
+        var current = SetupAccess(needsAccessibility: true, camera: .authorized)
+        session.inspectAccess = { inspections += 1; return current }
+        session.onPermissions = { XCTFail("Rechecking should never request permission") }
+        session.refreshAccess()
+        XCTAssertFalse(session.showAccessRecovery)
+        session.refreshAccess(recheck: true)
+        XCTAssertEqual(inspections, 2)
+        XCTAssertTrue(session.showAccessRecovery)
+        session.refreshAccess()
+        XCTAssertTrue(session.showAccessRecovery)
+        current = SetupAccess(needsAccessibility: false, camera: .authorized)
+        session.refreshAccess(recheck: true)
+        XCTAssertEqual(inspections, 4)
+        XCTAssertFalse(session.showAccessRecovery)
+        XCTAssertFalse(session.needsPermission)
+        XCTAssertFalse(session.active)
+    }
+
+    @MainActor
+    func testPermissionRefreshLeavesActiveCaptureAlone() {
+        let session = PracticeSession(reader: Reader(), prefs: prefs)
+        defer { session.dispose() }
+        let ready = SetupAccess(needsAccessibility: false, camera: .authorized)
+        session.inspectAccess = { ready }
+        session.refreshAccess()
+        session.cue = .recording
+        session.inspectAccess = { XCTFail("Unexpected inspection during capture"); return nil }
+        XCTAssertNil(session.refreshAccess())
+        XCTAssertEqual(session.setupAccess, ready)
+        XCTAssertEqual(session.cue, .recording)
+    }
 }

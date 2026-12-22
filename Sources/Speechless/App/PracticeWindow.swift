@@ -30,6 +30,9 @@ final class PracticeWindow: NSObject, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps:true)
         window.makeKeyAndOrderFront(nil)
     }
+    func windowDidBecomeKey(_ notification:Notification) {
+        session.refreshAccess()
+    }
     func windowDidResignKey(_ notification:Notification) {
         if session.active || session.needsRelease { onInterruption?() }
     }

@@ -1,26 +1,54 @@
-# Speechless
+<p align="center">
+  <a href="https://speechless.andy-t.chatgpt.site/"><img src="docs/speechless.jpg" width="430" alt="Speechless"></a>
+</p>
 
-Dictate on your Mac by moving your lips. Speechless reads the camera on device, shows live captions below the notch and pastes the finished sentence at your cursor. It never uses the microphone.
+<h1 align="center">Type without a sound.</h1>
 
-[Download for Mac](https://speechless.andy-t.chatgpt.site/download/) · [Website](https://speechless.andy-t.chatgpt.site/) · [Releases](https://github.com/andytyler/speechless/releases)
+<p align="center">
+  Speechless reads your lips using your Mac’s camera.<br>
+  Your words appear under the notch as you speak. The microphone stays off.
+</p>
 
-## Get started
+<p align="center">
+  <strong><a href="https://speechless.andy-t.chatgpt.site/download/">Download for Mac</a></strong> ·
+  <a href="https://speechless.andy-t.chatgpt.site/#demo">Watch the demo</a> ·
+  <a href="https://speechless.andy-t.chatgpt.site/blog/">How I cracked silent transcription</a>
+</p>
 
-On an Apple silicon Mac running macOS 14 or later, drag Speechless into Applications. Allow Accessibility and camera access when prompted. All files needed for dictation are included. Speechless shows **Getting ready…** while the reader starts. **Automatic punctuation** is on by default. Toggle it in the menu bar at any time between dictations.
+<p align="center">Apple silicon · macOS 14 or later · English</p>
 
-1. Place the cursor in a text field and hold **Right Option**.
-2. Wait for the red flash. Speak very quietly and naturally. Keep your face in view.
-3. Release to copy and paste. Press **Esc** to cancel.
+<p align="center">
+  <a href="https://speechless.andy-t.chatgpt.site/blog/#dictation"><img src="docs/dictation.gif" width="672" alt="Speechless reads a silent Photo Booth clip and finishes the question “Where are all of the unicorns?”"></a><br>
+  <em>A real four-second Photo Booth test, with the close-up added. Watch the last word change.</em>
+</p>
 
-Double-tap Right Option for hands-free dictation. Tap it again to finish. The menu bar lets you change punctuation, sounds and haptics.
+## Try it
 
-## Practice and training
+1. [Download Speechless](https://speechless.andy-t.chatgpt.site/download/), drag it into **Applications** and open it. Allow Accessibility and camera access when prompted. Everything you need for offline dictation is included.
+2. Click in a text field and hold the right <img src="docs/option.svg" width="40" align="middle" alt="Option"> key. When the silver drop flashes red, speak very quietly. Keep your face in view and move your lips naturally.
+3. Release to paste at your cursor. Press **Esc** to cancel.
 
-Playground lets you try a sentence without saving or pasting anything. Choose **Practise six phrases** to help improve Speechless. Each set draws six prompts from 66 and skips the previous set on this Mac.
+**Automatic punctuation** is on by default. You can turn it off in the Speechless menu, alongside sounds and haptics.
 
-Hold Right Option to record and share each prompted phrase. Speechless checks your words on device and asks you to retry a mismatch. After all six match and you release the key, it sends the silent mouth clips and their sentence IDs together. **Skip** discards the unfinished set.
+If setup hasn’t advanced after you’ve enabled Accessibility, click **Next**. If macOS still reports access is off, remove the old entry in Settings and add Speechless from Applications.
 
-Speechless keeps no everyday dictation history. Your clipboard and the app you paste into can retain the text.
+## Go hands-free
+
+Double-tap **Right Option**. The silver drop detaches from the notch and stays there while you dictate. Tap once more to finish.
+
+<p align="center">
+  <img src="docs/drip.gif" width="672" alt="Hands-free animation with the sample caption “Can you hear me? No? Good, it’s working.”">
+</p>
+
+## What stays on your Mac?
+
+Speechless reads your lips and adds punctuation on your Mac. It keeps no dictation history. Your clipboard and the app you paste into can retain the text.
+
+**Playground** lets you try a sentence without saving or pasting anything.
+
+**Practise six phrases** is an optional way to help train Speechless. Each set draws six prompts from 66 and skips the previous set on this Mac. Hold Right Option for each phrase. Speechless checks your words on device and asks you to retry a mismatch. Once all six match and you release the key, it sends the six silent mouth clips and their sentence IDs together. **Skip** discards an unfinished set.
+
+---
 
 ## Build locally
 
@@ -57,3 +85,5 @@ The last step waits for Apple, staples the ticket and verifies the disk image an
 ## Licence
 
 Speechless is [MIT licensed](LICENSE). [Third-party credits and model terms](THIRD_PARTY.md) cover the bundled dependencies and models.
+
+[Website](https://speechless.andy-t.chatgpt.site/) · [Releases](https://github.com/andytyler/speechless/releases) · [Get in touch](https://x.com/Andy_AJT)

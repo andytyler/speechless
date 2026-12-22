@@ -37,9 +37,8 @@ final class PracticeSession: ObservableObject {
     var onFinish: (() -> Void)?
     var onClose: (() -> Void)?
     var onPermissions: (() -> Void)?
-    var needsAccessibility: () -> Bool = { true }
-    var needsInputMonitoring: () -> Bool = { false }
-    var needsShortcutRetry: () -> Bool = { false }
+    /// Reads the running app's current permissions without prompting.
+    var inspectAccess: (() -> SetupAccess?)?
     var onRestart: (() -> Void)?
     @Published private(set) var page = Page.playground
     @Published private(set) var phrases: [PracticePhrase]
@@ -55,7 +54,9 @@ final class PracticeSession: ObservableObject {
     @Published private(set) var accepted: [Take] = []
     @Published private(set) var sending = false
     @Published var message = ""
-    @Published var needsPermission = false
+    @Published private(set) var setupAccess = SetupAccess(needsAccessibility: true, camera: .notDetermined)
+    @Published private(set) var showAccessRecovery = false
+    var needsPermission: Bool { setupAccess.step != .ready }
 
     var phrase: PracticePhrase { phrases[index] }
     var active: Bool { cue != nil }
@@ -127,10 +128,23 @@ final class PracticeSession: ObservableObject {
         onClose?()
     }
 
-    func permissions(available: Bool, hint: String) {
-        needsPermission = !available
-        message = available ? "" : hint
-        if available && !disposed { prepareCamera() }
+    /// Publish the entire snapshot. Two consecutive steps can both need access.
+    /// The camera remains idle until an explicit press in the foreground window.
+    @discardableResult
+    func refreshAccess(recheck: Bool = false) -> SetupAccess? {
+        guard !disposed, !busy, !sending, page == .playground || page == .prompt,
+              let access = inspectAccess?() else { return nil }
+        let previous = setupAccess
+        if previous != access {
+            setupAccess = access
+            message = needsPermission ? access.instruction : ""
+        }
+        if previous.step != access.step {
+            showAccessRecovery = false
+        } else if recheck && access.pane != nil {
+            showAccessRecovery = true
+        }
+        return access
     }
 
     private func prepareCamera() {
