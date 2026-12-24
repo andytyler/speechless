@@ -164,6 +164,10 @@ def assemble(build, output):
     copy_tree(pyroot / "lib/python3.12", libs, lambda p: excluded(p) or p.parts[0] in {
         "site-packages", "ensurepip", "venv", "idlelib", "turtledemo", "tkinter"
     } or p.name.startswith(("_tkinter.", "_xxtestfuzz.", "config-3.12")))
+    # Pin CPython's getpath prefix search inside the signed bundle so a
+    # parent-directory lib/python312.zip (e.g. /Applications/lib/python312.zip)
+    # cannot hijack stdlib or sitecustomize.
+    (output / "lib/python312.zip").write_bytes(b"PK\x05\x06" + bytes(18))
     packages = libs / "site-packages"
     copy_tree(build / "package-staging", packages, lambda p: excluded(p)
               or p.parts[0] in {"bin", "cv2"} or p.parts[0].startswith("opencv_contrib_python-")
