@@ -37,11 +37,26 @@ check_image() (
     spctl --assess --type execute --verbose=2 "$mountpoint/Speechless.app"
   fi
 )
+check_runtime_prefix() (
+  set -e
+  decoy_dir="$stage/lib"
+  decoy_zip="$decoy_dir/python312.zip"
+  mkdir -p "$decoy_dir"
+  trap 'rm -f "$decoy_zip"; rmdir "$decoy_dir" 2>/dev/null || true' EXIT
+  python3 -B -c 'import pathlib, sys; pathlib.Path(sys.argv[1]).write_bytes(b"PK\x05\x06" + bytes(18))' "$decoy_zip"
+  "$app/Contents/Resources/Runtime/bin/python3" -I -B - "$app/Contents/Resources/Runtime" <<'PY'
+import pathlib, sys
+expected = pathlib.Path(sys.argv[1]).resolve()
+actual = pathlib.Path(sys.prefix).resolve()
+if actual != expected:
+    raise SystemExit(f"Bundled python prefix escaped Runtime: {actual} != {expected}")
+PY
+)
 case "${1:-}" in
   assemble)
     [[ ! -e "$app" ]] || { echo "Use a fresh stage"; exit 2; }
     runtime="${SPEECHLESS_RUNTIME:?Supply the prepared runtime directory}"
-    [[ -x "$runtime/bin/python3" && -e "$runtime/Notices/Dependencies.txt" ]]
+    [[ -x "$runtime/bin/python3" && -f "$runtime/lib/python312.zip" && -e "$runtime/Notices/Dependencies.txt" ]]
     ./script/build_and_run.sh --release-layout "$stage"
     resources="$app/Contents/Resources"
     python3 -B - "$resources/Practice.plist" <<'PY'
@@ -70,6 +85,7 @@ PY
     codesign -dvv "$app" 2>&1 |grep -F 'Authority=Developer ID Application:'
     team="$(codesign -dvv "$app" 2>&1 | grep '^TeamIdentifier=')"
     [[ "$team" == "$(codesign -dvv "$resources/Runtime/bin/python3" 2>&1 | grep '^TeamIdentifier=')" ]]
+    check_runtime_prefix
     ;;
   image)
     [[ ! -e "$dmg" && -d "$app" ]]
